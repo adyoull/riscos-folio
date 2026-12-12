@@ -154,7 +154,7 @@ static ObjectId create_edit(void)
 	eg.value.text = xu.value_buf;
 	eg.value.max_text = sizeof xu.value_buf;
 	eg.value.before = eg.value.after = -1;
-	hdr(&eg.cancel.h, 128, sizeof eg.cancel, E_CANCEL, EB_W - 360, by, EB_W - 200, by + 68,
+	hdr(&eg.cancel.h, 128, sizeof eg.cancel, E_CANCEL, EB_W - 352, by + 8, EB_W - 208, by + 60,
 		"Click to leave the field as it was.");
 	eg.cancel.h.flags = 2;
 	eg.cancel.text = "Cancel";
@@ -178,7 +178,7 @@ static ObjectId create_edit(void)
 	t.window.vis_x1 = EB_W;
 	t.window.vis_y1 = EB_H;
 	t.window.behind = -1;
-	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 24) | (1u << 25) | (1u << 26);
+	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);   /* no close icon: it has a Cancel or Close button (Style Guide) */
 	t.window.title_fore = 7;
 	t.window.title_back = 2;
 	t.window.work_fore = 7;

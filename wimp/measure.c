@@ -226,7 +226,7 @@ static ObjectId create_window(void)
 	t.window.vis_x1 = BOX_W;
 	t.window.vis_y1 = BOX_H;
 	t.window.behind = -1;
-	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 24) | (1u << 25) | (1u << 26);
+	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);   /* no close icon: it has a Cancel or Close button (Style Guide) */
 	t.window.title_fore = 7;
 	t.window.title_back = 2;
 	t.window.work_fore = 7;

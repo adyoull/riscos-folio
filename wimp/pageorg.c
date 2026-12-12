@@ -89,15 +89,17 @@ static ObjectId create_box(int kind)
 	if (kind == PO_INSERT) {
 		/* Row 1: the page to put them before. */
 		hdr(&g->label.h, 320, sizeof g->label, P_LABEL, 16, -84, 216, -36, NULL);
+		g->label.h.flags = 1;   /* no box (Style Guide) */
 		g->label.label = "Before page";
-		hdr(&g->pages.h, 512, sizeof g->pages, P_PAGES, 216, -88, 344, -32,
+		hdr(&g->pages.h, 512, sizeof g->pages, P_PAGES, 224, -88, 344, -32,
 			"Type the page the new pages go in front of.|MLeave it empty to add them at the end.");
 		g->pages.allowable = "0-9";
 		g->pages.max_allowable = 4;
 	} else {
 		hdr(&g->label.h, 320, sizeof g->label, P_LABEL, 16, -84, 112, -36, NULL);
+		g->label.h.flags = 1;
 		g->label.label = "Pages";
-		hdr(&g->pages.h, 512, sizeof g->pages, P_PAGES, 112, -88, 400, -32, kind == PO_DELETE ?
+		hdr(&g->pages.h, 512, sizeof g->pages, P_PAGES, 120, -88, 400, -32, kind == PO_DELETE ?
 			"Type the pages to delete, such as 3, or 1-3, 20, 45-50." :
 			"Type the pages to move, such as 3, or 1-3, 20, 45-50. They keep their order.");
 		g->pages.allowable = "0-9,\\- ";
@@ -110,8 +112,14 @@ static ObjectId create_box(int kind)
 	hdr(&g->of.h, 448, sizeof g->of, P_OF, kind == PO_INSERT ? 352 : 408, -84, BOX_W - 16, -36, NULL);
 	g->of.text = po.of_buf[kind];
 	g->of.max_text = sizeof po.of_buf[kind];
-	hdr(&g->cancel.h, 128, sizeof g->cancel, P_CANCEL, BOX_W - 360, by, BOX_W - 200, by + 68,
-		"Click to close this box.");
+	/* Cancel: the size of the default button's slab, inside its yellow
+	 * border (Style Guide); Insert's, its only button, at the right. */
+	if (kind == PO_INSERT)
+		hdr(&g->cancel.h, 128, sizeof g->cancel, P_CANCEL, BOX_W - 176, by + 8, BOX_W - 32, by + 60,
+			"Click to close this box.");
+	else
+		hdr(&g->cancel.h, 128, sizeof g->cancel, P_CANCEL, BOX_W - 352, by + 8, BOX_W - 208, by + 60,
+			"Click to close this box.");
 	g->cancel.h.flags = 2;          /* Escape */
 	g->cancel.text = "Cancel";
 	g->cancel.max_text = 7;
@@ -126,8 +134,9 @@ static ObjectId create_box(int kind)
 	n = 5;
 	if (kind == PO_MOVE) {
 		hdr(&g->to_label.h, 320, sizeof g->to_label, P_TO_LABEL, 16, -148, 216, -100, NULL);
+		g->to_label.h.flags = 1;
 		g->to_label.label = "Before page";
-		hdr(&g->to.h, 512, sizeof g->to, P_TO, 216, -152, 344, -96,
+		hdr(&g->to.h, 512, sizeof g->to, P_TO, 224, -152, 344, -96,
 			"Type the page they go in front of.|MLeave it empty to move them to the end.");
 		g->to.text = po.to_buf[kind];
 		g->to.max_text = sizeof po.to_buf[kind];
@@ -136,6 +145,7 @@ static ObjectId create_box(int kind)
 		g->to.before = P_PAGES;
 		g->to.after = -1;
 		hdr(&g->to_hint.h, 320, sizeof g->to_hint, P_TO_HINT, 352, -148, BOX_W - 16, -100, NULL);
+		g->to_hint.h.flags = 1;
 		g->to_hint.label = "(empty: the end)";
 		n = 8;
 	} else if (kind == PO_INSERT) {
@@ -145,6 +155,7 @@ static ObjectId create_box(int kind)
 		memset(&g->ok, 0, sizeof g->ok);
 		hdr(&g->ok.l.h, 320, sizeof g->ok.l, P_OK, 16, -148, BOX_W - 16, -100,
 			"Drag a PDF, a picture, or a document Folio reads into this box.");
+		g->ok.l.h.flags = 1;    /* no box, as in the Overlay box */
 		g->ok.l.label = "Now drag a PDF, picture or document here.";
 	}
 
@@ -162,8 +173,9 @@ static ObjectId create_box(int kind)
 	tw->window.vis_x1 = BOX_W;
 	tw->window.vis_y1 = box_h;
 	tw->window.behind = -1;
-	/* Moveable, back, close, title; auto-redraw. */
-	tw->window.window_flags = 0x80000002u | (1u << 4) | (1u << 24) | (1u << 25) | (1u << 26);
+	/* Moveable, title; auto-redraw. No close icon: Cancel closes it (Style
+	 * Guide: not both). */
+	tw->window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);
 	tw->window.title_fore = 7;
 	tw->window.title_back = 2;
 	tw->window.work_fore = 7;

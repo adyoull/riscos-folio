@@ -106,6 +106,14 @@ static void button(button_gadget *b, int id, int flags, int x0, int x1, const ch
 {
 	hdr(&b->h, 128, sizeof *b, id, x0, -1092, x1, -1024, help);
 	b->h.flags = flags;
+	/* Not the default button: the size of a default button's slab, inside
+	 * its yellow border (Style Guide), in the same space. */
+	if (!(flags & 1)) {
+		b->h.x0 += 8;
+		b->h.y0 += 8;
+		b->h.x1 -= 8;
+		b->h.y1 -= 8;
+	}
 	b->text = text;
 	b->max_text = (int)strlen(text) + 1;
 	b->event = event;
@@ -125,6 +133,7 @@ static ObjectId create_window(void)
 	/* New documents. */
 	box(&g.box_new, C_BOX_NEW, -24, -300, "New documents");
 	hdr(&g.scale_l.h, 320, sizeof g.scale_l, C_SCALE_L, 48, -120, 176, -72, NULL);
+	g.scale_l.h.flags = 1;             /* no box */
 	g.scale_l.label = "Scale";
 	hdr(&g.scale.h, 832, sizeof g.scale, C_SCALE, 176, -124, 416, -68,
 		"Type the scale new documents open at, or click the arrows to change it.");
@@ -137,6 +146,7 @@ static ObjectId create_window(void)
 	g.scale.before = g.scale.after = -1;
 	g.scale.display_length = 120;
 	hdr(&g.pc.h, 320, sizeof g.pc, C_PC, 424, -120, 480, -72, NULL);
+	g.pc.h.flags = 1;
 	g.pc.label = "%";
 	radio(&g.normal, C_NORMAL, 1, 48, -148, 304, "Normal page",
 		"Click for new documents to show their pages as they are.");

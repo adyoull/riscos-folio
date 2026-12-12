@@ -364,6 +364,11 @@ static int message(int *b)
 			ack_load(b);
 			break;
 		}
+		/* Dropped on the Arrange pages grid: its pages go in there. */
+		if (thumbs_data_load(b)) {
+			ack_load(b);
+			break;
+		}
 		/* A directory of pictures: a new PDF of them. */
 		if (b[10] == 0x1000) {
 			ack_load(b);
@@ -504,10 +509,6 @@ static int toolbox_event(int *b)
 	case EV_GOTO_OK:
 	case EV_GOTO_CANCEL:
 		gotopage_event(code);
-		break;
-	case EV_PAGES_OK:
-	case EV_PAGES_CANCEL:
-		pagesave_event(code);
 		break;
 	case EV_SCAN: case EV_SC_FIND: case EV_SC_SCAN: case EV_SC_STOP: case EV_SC_ADD:
 		scanui_event(code);
@@ -896,6 +897,7 @@ int main(int argc, char **argv)
 		busy |= annotlist_background();
 		xfaui_background();
 		busy |= mysig_background();
+		busy |= thumbs_background(&wake);
 	}
 	print_quit();
 	speech_quit();

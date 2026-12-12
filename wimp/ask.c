@@ -83,7 +83,7 @@ static ObjectId create_window(void)
 		l->validation = NULL;
 		l->max_validation = 0;
 	}
-	hdr(&g.cancel.h, 128, sizeof g.cancel, A_CANCEL, BOX_W - 424, by - 68, BOX_W - 232, by);
+	hdr(&g.cancel.h, 128, sizeof g.cancel, A_CANCEL, BOX_W - 416, by - 60, BOX_W - 240, by - 8);   /* the default's slab size */
 	g.cancel.h.flags = 2 | (1 << 2);      /* Escape; local (Folio hides the box) */
 	g.cancel.text = ak.cancel_label;
 	g.cancel.max_text = sizeof ak.cancel_label;
@@ -197,12 +197,18 @@ void ask_show(const char *title, const char *desktop_text, const char *ok, const
 		snprintf(ak.cancel_label, sizeof ak.cancel_label, "%s", cancel);
 		tbx_method(ak.obj, 128, A_CANCEL, (int)ak.cancel_label, 0);
 	}
-	/* One button only: Cancel is faded and stands for nothing. */
+	/* One button only: Cancel is faded (so Escape does nothing with it)
+	 * and moved out of the window, rather than shown as an empty button. */
 	{
-		int fl = 0;
+		int fl = 0, by = -(32 + LINES * 44 + 24), bb[4];
 		tbx_method_out(ak.obj, 64 /* Gadget_GetFlags */, A_CANCEL, &fl);
 		fl = cancel ? fl & ~(int)(1u << 31) : fl | (int)(1u << 31);
 		tbx_method(ak.obj, 65 /* Gadget_SetFlags */, A_CANCEL, fl, 0);
+		bb[0] = BOX_W - 416 + (cancel ? 0 : 4 * BOX_W);
+		bb[1] = by - 60;
+		bb[2] = BOX_W - 240 + (cancel ? 0 : 4 * BOX_W);
+		bb[3] = by - 8;
+		tbx_method(ak.obj, 71 /* Gadget_MoveGadget */, A_CANCEL, (int)bb, 0);
 	}
 	window_set_title(ak.obj, title);
 	pos[0] = (app.screen_w - BOX_W) / 2;

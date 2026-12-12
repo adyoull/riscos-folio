@@ -89,6 +89,14 @@ static void button(button_gadget *b, int id, int flags, int x0, const char *text
 {
 	hdr(&b->h, 128, sizeof *b, id, x0, -216, x0 + 176, -148, help);
 	b->h.flags = flags;
+	/* Not the default button: the size of a default button's slab, inside
+	 * its yellow border (Style Guide), in the same space. */
+	if (!(flags & 1)) {
+		b->h.x0 += 8;
+		b->h.y0 += 8;
+		b->h.x1 -= 8;
+		b->h.y1 -= 8;
+	}
 	b->text = text;
 	b->max_text = (int)strlen(text) + 1;
 	b->event = event;
@@ -103,6 +111,7 @@ static ObjectId create_window(void)
 
 	memset(&g, 0, sizeof g);
 	hdr(&g.label.h, 320, sizeof g.label, G_LABEL, 16, -84, 120, -36, NULL);
+	g.label.h.flags = 1;               /* no box */
 	g.label.label = "Find";
 	hdr(&g.text.h, 512, sizeof g.text, G_TEXT, 120, -88, 612, -32,
 		"Type the text to find. Capitals don't matter.|MPress Return to find the next one.");

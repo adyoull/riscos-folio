@@ -2630,6 +2630,8 @@ static int define_word(docwin *w, char *word, size_t size)
 	return rc;
 }
 
+static void doc_menu_ticks(docwin *w);
+
 void docwin_doc_menu_shown(docwin *w)
 {
 	{
@@ -2641,6 +2643,13 @@ void docwin_doc_menu_shown(docwin *w)
 		if (w->arrange && (w->menu_page = thumbs_pointer_page(w->thumbs)) < 0)
 			w->menu_page = current_page(w);
 	}
+	doc_menu_ticks(w);
+}
+
+/* The document menu's ticks and fading: when it opens, and again after an
+ * entry is chosen, as an Adjust click leaves the menu open. */
+static void doc_menu_ticks(docwin *w)
+{
 	menu_set_tick(app.pages_menu, PG_ARRANGE, w->arrange);
 	menu_set_fade(app.doc_menu, DOC_ROTATE, !w->can_annotate);
 	menu_set_fade(app.doc_menu, DOC_SAVE, !w->can_annotate);
@@ -2940,7 +2949,7 @@ static void toggle_arrange(docwin *w)
 void docwin_arrange_move(docwin *w, const unsigned char *chosen, int before)
 {
 	unsigned char *sel;
-	int i, n = 0, k = 0, first = -1, last = -1;
+	int i, n = 0, first = -1, last = -1;
 	if (!is_window(w) || !w->can_annotate) {
 		tbx_report("Only a PDF's pages can be moved. Save pages as PDF, or Create PDF, makes one.");
 		return;
@@ -2954,8 +2963,6 @@ void docwin_arrange_move(docwin *w, const unsigned char *chosen, int before)
 			if (first < 0)
 				first = i;
 			last = i;
-			if (i < before)
-				k++;
 		}
 	}
 	/* Let go where they already are (one block, dropped on or beside it). */
@@ -2963,8 +2970,7 @@ void docwin_arrange_move(docwin *w, const unsigned char *chosen, int before)
 		free(sel);
 		return;
 	}
-	if (docwin_organise(w, PO_MOVE, sel, before, NULL) == 0)
-		thumbs_choose_range(w->thumbs, (before > w->pages ? w->pages : before) - k, n);
+	docwin_organise(w, PO_MOVE, sel, before, NULL);   /* (they stay chosen, at their new place) */
 	free(sel);
 }
 
@@ -2983,9 +2989,23 @@ void docwin_arrange_delete(docwin *w, const unsigned char *chosen)
 		n += (sel[i] = chosen[i]) != 0;
 	if (n == w->pages)
 		tbx_report("A PDF has to keep at least one page.");
-	else if (n && docwin_organise(w, PO_DELETE, sel, 0, NULL) == 0)
-		thumbs_choose_range(w->thumbs, -1, 0);
+	else if (n)
+		docwin_organise(w, PO_DELETE, sel, 0, NULL);
 	free(sel);
+}
+
+/* Arranging: a file dropped on the grid, its pages to go before page
+ * 'before' (pages: at the end). */
+void docwin_arrange_insert(docwin *w, int before, const char *path)
+{
+	if (!is_window(w) || !w->can_annotate) {
+		tbx_report("Pages can only be inserted into a PDF. Save pages as PDF, or Create PDF, makes one.");
+		return;
+	}
+	if (!allowed(w, EV_PG_INSERT))
+		return;
+	app_log("%s: dropped on the grid, before page %d: %s", w->title, before + 1, path);
+	docwin_organise(w, PO_INSERT, NULL, before, path);
 }
 
 /* Arranging: back to reading, at this page. */
@@ -3274,6 +3294,13 @@ void docwin_event(docwin *w, int code)
 	case EV_THUMBS: if (!w->arrange) toggle_thumbs(w); break;
 	case EV_PG_ARRANGE: toggle_arrange(w); break;
 	case EV_CONTENTS: contents_open(w); break;
+	}
+	/* Chosen with Adjust, the menu stays open: its ticks follow. (The
+	 * Toolbox shows a changed tick in an open menu at once.) The window
+	 * may be gone (Close). */
+	if (is_window(w)) {
+		doc_menu_ticks(w);
+		docwin_view_menu_shown(w);
 	}
 }
 
@@ -4551,9 +4578,15 @@ int docwin_organise(docwin *w, int kind, const unsigned char *sel, int to, const
 					k++;
 			}
 		first = (to > before ? before : to) - k;
-		(void)n;
-	} else if (kind == PO_INSERT && (to < 0 || to > before))
-		first = before;
+		thumbs_choose_range(w->thumbs, first, n);
+	} else if (kind == PO_INSERT) {
+		if (to < 0 || to > before)
+			first = before;
+		/* Arranging: the new pages chosen, to move, turn or delete
+		 * again. */
+		thumbs_choose_range(w->thumbs, first, w->pages - before);
+	} else
+		thumbs_choose_range(w->thumbs, -1, 0);
 	if (first >= w->pages)
 		first = w->pages - 1;
 	if (first < 0)

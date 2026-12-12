@@ -91,6 +91,14 @@ static void button(button_gadget *b, int id, int flags, int x0, int x1, int y0, 
 {
 	hdr(&b->h, 128, sizeof *b, id, x0, y0, x1, y1, help);
 	b->h.flags = flags;
+	/* Not the default button: the size of a default button's slab, inside
+	 * its yellow border (Style Guide), in the same space. */
+	if (!(flags & 1)) {
+		b->h.x0 += 8;
+		b->h.y0 += 8;
+		b->h.x1 -= 8;
+		b->h.y1 -= 8;
+	}
 	b->text = text;
 	b->max_text = (int)strlen(text) + 1;
 	b->event = event;
@@ -232,9 +240,9 @@ static ObjectId create_open(void)
 	label(&og.label, O_LABEL, 16, -144, 240, -96, "Password");
 	writable(&og.pw, O_PW, 256, -148, OPEN_W - 16, -92, op.pw, -1, -1,
 		"Type the document's password.|MPress Return (or click Open) to open it.");
-	button(&og.cancel, O_CANCEL, 2 /* Cancel: Escape */, OPEN_W - 392, OPEN_W - 216, -220, -164,
+	button(&og.cancel, O_CANCEL, 2 /* Cancel: Escape */, OPEN_W - 392, OPEN_W - 216, -224, -156,
 		"Cancel", EV_PWOPEN_CANCEL, "Click to leave the document closed.");
-	button(&og.ok, O_OK, 1 /* default: Return */, OPEN_W - 200, OPEN_W - 16, -220, -164,
+	button(&og.ok, O_OK, 1 /* default: Return */, OPEN_W - 200, OPEN_W - 16, -224, -156,
 		"Open", EV_PWOPEN_OK, "Click to open the document with this password.");
 	return make_window(&t, title, sizeof title, &og, 5, O_PW, OPEN_W, OPEN_H,
 		"Folio needs the document's password to open it.");
@@ -323,11 +331,11 @@ static ObjectId create_security(void)
 	display(&sg.status, S_STATUS & 0xff, 16, -336, SEC_W - 16, -288, sp.status, sizeof sp.status,
 		"This says what will happen when you save the document.");
 	/* Set and Remove are local: the box stays open to say what's wrong. */
-	button(&sg.remove, S_REMOVE, 4 /* local */, 16, 316, -420, -356, "Remove password", EV_PWREMOVE,
+	button(&sg.remove, S_REMOVE, 4 /* local */, 16, 316, -424, -356, "Remove password", EV_PWREMOVE,
 		"Click to take the password off. The document is saved without one.");
-	button(&sg.cancel, S_CANCEL, 2 /* Cancel: Escape */, SEC_W - 432, SEC_W - 256, -420, -356,
+	button(&sg.cancel, S_CANCEL, 2 /* Cancel: Escape */, SEC_W - 432, SEC_W - 256, -424, -356,
 		"Cancel", EV_PWCANCEL, "Click to close this box and change nothing.");
-	button(&sg.set, S_SET, 1 | 4 /* default: Return; local */, SEC_W - 240, SEC_W - 16, -420, -356,
+	button(&sg.set, S_SET, 1 | 4 /* default: Return; local */, SEC_W - 240, SEC_W - 16, -424, -356,
 		"Set password", EV_PWSET, "Click to set the new password. The document is saved with it.");
 	return make_window(&t, sp.title, sizeof sp.title, &sg, 11, S_NEW, SEC_W, SEC_H,
 		"Use this box to put a password on the document, or take one off.");
@@ -507,9 +515,9 @@ static ObjectId create_restricted(void)
 	label(&rg.label, R_LABEL, 16, -208, 300, -160, "Owner password");
 	writable(&rg.pw, R_PW, 316, -212, RES_W - 16, -156, rs.pw, -1, -1,
 		"Type the document's owner password.|MPress Return (or click Allow) to go ahead.");
-	button(&rg.cancel, R_CANCEL, 2 /* Cancel: Escape */, RES_W - 392, RES_W - 216, -284, -228,
+	button(&rg.cancel, R_CANCEL, 2 /* Cancel: Escape */, RES_W - 392, RES_W - 216, -288, -220,
 		"Cancel", EV_RESTRICT_CANCEL, "Click to close this box and do nothing.");
-	button(&rg.ok, R_OK, 1 | 4 /* default: Return; local */, RES_W - 200, RES_W - 16, -284, -228,
+	button(&rg.ok, R_OK, 1 | 4 /* default: Return; local */, RES_W - 200, RES_W - 16, -288, -220,
 		"Allow", EV_RESTRICT_OK, "Click to lift the restrictions with this owner password.");
 	return make_window(&t, title, sizeof title, &rg, 6, R_PW, RES_W, RES_H,
 		"The document's author doesn't allow this. Its owner password lifts that.");

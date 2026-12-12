@@ -1,4 +1,4 @@
-Folio (test build 0.0.1-test79)
+Folio (test build 0.0.1-test80)
 ===============================
 
 A reader for PDF and ebook files (EPUB, FB2, MOBI, CBZ, XPS), built on
@@ -331,8 +331,9 @@ Export page as Draw
 
 Save pages as PDF
   Save pages as PDF... on the document's menu makes a new PDF of some of
-  its pages. Type which: 1-10, or 1-3, 20, 45-50, or 20- for page 20 to
-  the end, or all; then Save, and drag the PDF icon to a directory. A
+  its pages. In its save box, type which: 1-10, or 1-3, 20, 45-50, or
+  20- for page 20 to the end, or all; then drag the PDF icon to a
+  directory (or type a full name and click Save). A
   PDF's pages are copied just as they are (pictures, fonts, notes and
   form fields), so nothing is compressed again. Other documents' pages
   (CBZ, XPS, ebooks) are drawn into PDF pages; their JPEG pictures go in
@@ -346,7 +347,7 @@ Save page pictures
   the same JPEG, byte for byte, not drawn again (hidden recognised text on
   it doesn't matter). A page that is one picture of another kind gives
   that picture, at its own size, as a PNG. Any other page (text, or
-  several pictures) is drawn at the resolution in the box, 150 dpi unless
+  several pictures) is drawn at the resolution in the save box, 150 dpi unless
   you change it, as a PNG. A JPEG is saved as it is stored, which is
   usually the page's way up; if the PDF turns it, the file isn't turned.
 
@@ -441,7 +442,10 @@ Turning, deleting, moving and inserting pages (PDFs)
   window. Select chooses a page, Adjust adds or takes one away, Shift-Select
   chooses a run, Ctrl-A all of them, and a drag over the space between
   pages chooses those it touches. Drag chosen pages into the gap where
-  they should go; Delete deletes them (Ctrl-Z undoes). Double-click a page
+  they should go (a red bar shows the gap); Delete deletes them (Ctrl-Z
+  undoes). Drag a PDF, picture or document onto the grid to insert its
+  pages where you let go; the new pages are chosen afterwards, ready to
+  move, turn or delete. Double-click a page
   to read from it (Return: from the first chosen page); Escape clears the
   choice, then goes back to reading.
   Overlay from file lays the first page of another file over the pages

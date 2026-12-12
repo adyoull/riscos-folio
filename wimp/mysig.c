@@ -286,6 +286,14 @@ static void button(button_gadget *b, int id, int flags, int x0, int x1, const ch
 {
 	hdr(&b->h, 128, sizeof *b, id, x0, -WIN_H + 16, x1, -WIN_H + 84, help);
 	b->h.flags = flags;
+	/* Not the default button: the size of a default button's slab, inside
+	 * its yellow border (Style Guide), in the same space. */
+	if (!(flags & 1)) {
+		b->h.x0 += 8;
+		b->h.y0 += 8;
+		b->h.x1 -= 8;
+		b->h.y1 -= 8;
+	}
 	b->text = text;
 	b->max_text = (int)strlen(text) + 1;
 	b->event = event;
@@ -330,7 +338,7 @@ static ObjectId create_window(void)
 	t.window.vis_y1 = WIN_H;
 	t.window.behind = -1;
 	/* Folio draws the pad (no auto-redraw); clicks and drags on it. */
-	t.window.window_flags = 0x80000002u | (1u << 24) | (1u << 25) | (1u << 26);
+	t.window.window_flags = 0x80000002u | (1u << 26);   /* no close icon: it has Cancel (Style Guide) */
 	t.window.title_fore = 7;
 	t.window.title_back = 2;
 	t.window.work_fore = 7;

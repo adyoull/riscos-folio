@@ -131,7 +131,8 @@ static ObjectId create_box(void)
 	g.hint.h.help = "Drag a PDF (such as a drawing printed from Draw to PDF) or a picture into this box. "
 		"Its first page goes on the pages, its top left on each page's top left.";
 	g.hint.h.max_help = (int)strlen(g.hint.h.help) + 1;
-	hdr(&g.cancel.h, 128, sizeof g.cancel, O_CANCEL, BOX_W - 196, -BOX_H + 16, BOX_W - 16, -BOX_H + 84,
+	/* Its only button: the usual size (52 high), at the right. */
+	hdr(&g.cancel.h, 128, sizeof g.cancel, O_CANCEL, BOX_W - 176, -BOX_H + 24, BOX_W - 32, -BOX_H + 76,
 		"Click to close this box.");
 	g.cancel.h.flags = 2;             /* Escape */
 	g.cancel.text = "Cancel";
@@ -150,8 +151,8 @@ static ObjectId create_box(void)
 	t.window.vis_x1 = BOX_W;
 	t.window.vis_y1 = BOX_H;
 	t.window.behind = -1;
-	/* Moveable, back, close, title; auto-redraw. */
-	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 24) | (1u << 25) | (1u << 26);
+	/* Moveable, title; auto-redraw. No close icon: Cancel closes it. */
+	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);
 	t.window.title_fore = 7;
 	t.window.title_back = 2;
 	t.window.work_fore = 7;

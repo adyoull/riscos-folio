@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Copyright (C) 2026 Andrew Youll */
 /* Pages out, pictures in (core/pages.c):
- *  - Save pages as PDF... and Save page pictures... (document menu): a small
- *    box for which pages ("1-10, 15, 20-", or all) and, for pictures, the
- *    resolution for pages that aren't one picture; then a SaveAs box: a PDF
- *    file, or a directory of pictures (Page001, Page002...): JPEG (&C85) when
- *    the page is one JPEG picture, stored as it was; else PNG (&B60).
- *  - Save pages as text... (document menu): the same box, then a Text file
+ *  - Save pages as PDF... and Save page pictures... (document menu): a
+ *    save box (a Toolbox SaveAs: name, icon to drag, Save) with, added
+ *    below, which pages ("1-10, 15, 20-", or all) and, for pictures, the
+ *    resolution for pages that aren't one picture. It saves a PDF file, or
+ *    a directory of pictures (Page001, Page002...): JPEG (&C85) when the
+ *    page is one JPEG picture, stored as it was; else PNG (&B60).
+ *  - Save pages as text... (document menu): the same, saving a Text file
  *    (&FFF) of those pages' text, a paragraph a line, in the desktop's
  *    alphabet; scanned pages give their recognised text.
  *  - A directory of pictures dropped on Folio's icon or a document window
@@ -20,7 +21,8 @@
 
 #define Class_SaveAs 0x82bc0
 
-enum { S_LABEL = 0, S_PAGES, S_OF, S_DPI_LABEL, S_DPI, S_DPI_UNITS, S_CANCEL, S_SAVE };
+/* Our gadgets in each SaveAs box's window (below the Toolbox's own). */
+enum { S_LABEL = 0x100, S_PAGES, S_OF, S_DPI_LABEL, S_DPI, S_DPI_UNITS };
 
 typedef struct {
 	int flags, type;
@@ -40,34 +42,15 @@ typedef struct {
 	ComponentId before, after;
 } writable_gadget;
 typedef struct { gadget_hdr h; char *text; int max_text; } display_gadget;
-typedef struct {
-	gadget_hdr h;
-	const char *text;
-	int max_text;
-	const char *click_show;
-	int event;
-} button_gadget;
-
-/* The gadgets in this order; the PDF box has the first three and the
- * buttons (S_CANCEL, S_SAVE are made with these ids either way). */
-typedef struct {
-	label_gadget label;
-	writable_gadget pages;
-	display_gadget of;
-	button_gadget cancel, save;
-	label_gadget dpi_label;
-	writable_gadget dpi;
-	label_gadget dpi_units;
-} box_gadgets;
 
 /* The three kinds of saving, each with its own box. */
 enum { K_PDF, K_PICTURES, K_TEXT, K_COUNT };
 
 static struct {
-	ObjectId box[K_COUNT];
 	ObjectId saveas[K_COUNT];
-	box_gadgets g[K_COUNT];
-	char pages_buf[K_COUNT][64], of_buf[K_COUNT][32], dpi_buf[8];
+	ObjectId win[K_COUNT];      /* each box's window, with our gadgets added */
+	int added[K_COUNT];         /* height added at the bottom (OS units) */
+	char pages_buf[K_COUNT][64], dpi_buf[8];
 	docwin *w;
 	int kind;                   /* which is being used */
 	unsigned char *sel;         /* the pages chosen */
@@ -93,144 +76,106 @@ static void hdr(gadget_hdr *h, int type, int size, int id, int x0, int y0, int x
 	h->max_help = help ? (int)strlen(help) + 1 : 0;
 }
 
-#define BOX_W 600
+#define BOX_W 432
 
-static ObjectId create_box(int kind)
+static void add(ObjectId win, void *gadget)
 {
-	static tbx_window t[K_COUNT];
-	static char title[K_COUNT][40] = { "Save pages as PDF", "Save page pictures", "Save pages as text" };
+	tbx_method(win, 1 /* Window_AddGadget */, (int)gadget, 0, 0);
+}
+
+/* Below the SaveAs box's own parts (a filename, the icon to drag, Cancel
+ * and Save), which pages; for pictures, the resolution too. The window is
+ * made taller to fit (as Export as Draw's). */
+static void add_choices(int k)
+{
 	static const char *const pages_help[K_COUNT] = {
 		"Type the pages to put in the new PDF, such as 1-10, or 1-3, 20, 45-50.|MLeave it as 'all' for every page.",
 		"Type the pages whose pictures you want, such as 1-10, or 1-3, 20, 45-50.|MLeave it as 'all' for every page.",
 		"Type the pages whose text you want, such as 1-10, or 1-3, 20, 45-50.|MLeave it as 'all' for every page." };
-	static const char *const save_help[K_COUNT] = {
-		"Click (or press Return) to choose where the new PDF goes.",
-		"Click (or press Return) to choose where the directory of pictures goes.",
-		"Click (or press Return) to choose where the text file goes." };
-	static const char *const box_help[K_COUNT] = {
-		"Use this box to make a new PDF of some of this document's pages.",
-		"Use this box to save pages' pictures as files: a scanned page's own JPEG, unchanged.",
-		"Use this box to save the text of some of this document's pages as a text file." };
-	int pictures = kind == K_PICTURES;
-	box_gadgets *g = &ps.g[kind];
-	tbx_window *tw = &t[kind];
-	int box_h = pictures ? 248 : 184, by = -box_h + 16;
-	ObjectId id = 0;
-	_kernel_oserror *e;
-
-	memset(g, 0, sizeof *g);
-	hdr(&g->label.h, 320, sizeof g->label, S_LABEL, 16, -84, 112, -36, NULL);
-	g->label.label = "Pages";
-	hdr(&g->pages.h, 512, sizeof g->pages, S_PAGES, 112, -88, 400, -32, pages_help[kind]);
-	g->pages.text = ps.pages_buf[kind];
-	g->pages.max_text = sizeof ps.pages_buf[kind];
-	g->pages.allowable = "0-9,\\- aAlL";
-	g->pages.max_allowable = 12;
-	g->pages.before = -1;
-	g->pages.after = pictures ? S_DPI : -1;
-	hdr(&g->of.h, 448, sizeof g->of, S_OF, 408, -84, BOX_W - 16, -36, NULL);
-	g->of.text = ps.of_buf[kind];
-	g->of.max_text = sizeof ps.of_buf[kind];
-	hdr(&g->cancel.h, 128, sizeof g->cancel, S_CANCEL, BOX_W - 360, by, BOX_W - 200, by + 68,
-		"Click to close this box.");
-	g->cancel.h.flags = 2;          /* Escape */
-	g->cancel.text = "Cancel";
-	g->cancel.max_text = 7;
-	g->cancel.event = EV_PAGES_CANCEL;
-	hdr(&g->save.h, 128, sizeof g->save, S_SAVE, BOX_W - 184, by, BOX_W - 24, by + 68, save_help[kind]);
-	g->save.h.flags = 1;            /* default: Return */
-	g->save.text = "Save";
-	g->save.max_text = 5;
-	g->save.event = EV_PAGES_OK;
-	if (pictures) {
-		static const char dpi_help[] = "Pages that are one picture (a scanned page) are saved as that "
-			"picture, just as it's stored: a JPEG stays the same JPEG.|MOther pages are drawn at this "
-			"resolution and saved as PNG.";
-		hdr(&g->dpi_label.h, 320, sizeof g->dpi_label, S_DPI_LABEL, 16, -148, 400, -100, dpi_help);
-		g->dpi_label.label = "Draw other pages at";
-		hdr(&g->dpi.h, 512, sizeof g->dpi, S_DPI, 400, -152, 488, -96, dpi_help);
-		g->dpi.text = ps.dpi_buf;
-		g->dpi.max_text = sizeof ps.dpi_buf;
-		g->dpi.allowable = "0-9";
-		g->dpi.max_allowable = 4;
-		g->dpi.before = S_PAGES;
-		g->dpi.after = -1;
-		hdr(&g->dpi_units.h, 320, sizeof g->dpi_units, S_DPI_UNITS, 496, -148, BOX_W - 16, -100, NULL);
-		g->dpi_units.label = "dpi";
+	static const char dpi_help[] = "Pages that are one picture (a scanned page) are saved as that "
+		"picture, just as it's stored: a JPEG stays the same JPEG.|MOther pages are drawn at this "
+		"resolution and saved as PNG.";
+	ObjectId win = ps.win[k];
+	int box[4], y, w;
+	label_gadget l;
+	writable_gadget wr;
+	display_gadget d;
+	if (_swix(Toolbox_ObjectMiscOp, _INR(0, 3), 0, win, 16 /* Window_GetExtent */, box))
+		return;
+	/* Under what shows: the window's height as made, not its extent. */
+	{
+		int st[9], h = 0;
+		_swix(Toolbox_ObjectMiscOp, _INR(0, 2) | _OUT(0), 0, win, 0 /* Window_GetWimpHandle */, &h);
+		st[0] = h;
+		if (h && !_swix(Wimp_GetWindowState, _IN(1), st) && st[4] - st[2] > 0)
+			box[1] = box[3] - (st[4] - st[2]);
 	}
-
-	memset(tw, 0, sizeof *tw);
-	tw->flags = (1 << 1) | (1 << 2);
-	tw->help_message = box_help[kind];
-	tw->max_help = (int)strlen(tw->help_message) + 1;
-	tw->num_gadgets = pictures ? 8 : 5;
-	tw->gadgets = g;
-	tw->default_focus = S_PAGES;
-	tw->show_event = -1;
-	tw->hide_event = -1;
-	tw->window.vis_x1 = BOX_W;
-	tw->window.vis_y1 = box_h;
-	tw->window.behind = -1;
-	tw->window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);
-	tw->window.title_fore = 7;
-	tw->window.title_back = 2;
-	tw->window.work_fore = 7;
-	tw->window.work_back = 1;
-	tw->window.scroll_outer = 3;
-	tw->window.scroll_inner = 1;
-	tw->window.title_focus = 12;
-	tw->window.work_y0 = -box_h;
-	tw->window.work_x1 = BOX_W;
-	tw->window.title_flags = 0x00000119;
-	tw->window.work_flags = 0;
-	tw->window.sprite_area = (void *)1;
-	tw->window.title_text = title[kind];
-	tw->window.title_validation = "";
-	tw->window.title_buflen = sizeof title[kind];
-	e = tbx_create(Class_Window, 102, 0, tw, sizeof *tw, &id);
-	if (e) {
-		tbx_report_error(e);
-		return 0;
+	/* Wide enough for our rows: wider than the Toolbox makes it, with its
+	 * own parts (the icon, name and buttons) moved along to stay in the
+	 * middle. Their ids are the Toolbox's (&82bc000 on); those it has are
+	 * moved. */
+	if (box[2] - box[0] < BOX_W) {
+		int dx = (BOX_W - (box[2] - box[0])) / 2, id, bb[4];
+		for (id = 0x82bc000; id < 0x82bc010; id++)
+			if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72 /* Gadget_GetBBox */, id, bb)) {
+				bb[0] += dx;
+				bb[2] += dx;
+				_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71 /* Gadget_MoveGadget */, id, bb);
+			}
+		box[2] = box[0] + BOX_W;
 	}
-	return id;
+	w = box[2];
+	y = box[1] - 8;
+	/* Pages [all      ] of 25 */
+	memset(&l, 0, sizeof l);
+	hdr(&l.h, 320, sizeof l, S_LABEL, 16, y - 52, 112, y - 4, NULL);
+	l.h.flags = 1;                     /* no box (Style Guide) */
+	l.label = "Pages";
+	add(win, &l);
+	memset(&wr, 0, sizeof wr);
+	hdr(&wr.h, 512, sizeof wr, S_PAGES, 120, y - 56, w - 128, y, pages_help[k]);   /* (w - 128: room for 'of 9999') */
+	wr.text = ps.pages_buf[k];
+	wr.max_text = sizeof ps.pages_buf[k];
+	wr.allowable = "0-9,\\- aAlL";
+	wr.max_allowable = 12;
+	wr.before = -1;
+	wr.after = k == K_PICTURES ? S_DPI : -1;
+	add(win, &wr);
+	memset(&d, 0, sizeof d);
+	hdr(&d.h, 448, sizeof d, S_OF, w - 120, y - 52, w - 16, y - 4, NULL);
+	d.text = "of 0";
+	d.max_text = 16;
+	add(win, &d);
+	y -= 64;
+	if (k == K_PICTURES) {
+		/* Resolution [150] dpi */
+		memset(&l, 0, sizeof l);
+		hdr(&l.h, 320, sizeof l, S_DPI_LABEL, 16, y - 52, 192, y - 4, dpi_help);
+		l.h.flags = 1;
+		l.label = "Resolution";
+		add(win, &l);
+		memset(&wr, 0, sizeof wr);
+		hdr(&wr.h, 512, sizeof wr, S_DPI, 200, y - 56, 296, y, dpi_help);
+		wr.text = ps.dpi_buf;
+		wr.max_text = sizeof ps.dpi_buf;
+		wr.allowable = "0-9";
+		wr.max_allowable = 4;
+		wr.before = S_PAGES;
+		wr.after = -1;
+		add(win, &wr);
+		memset(&l, 0, sizeof l);
+		hdr(&l.h, 320, sizeof l, S_DPI_UNITS, 304, y - 52, w - 16, y - 4, NULL);
+		l.h.flags = 1;
+		l.label = "dpi";
+		add(win, &l);
+		y -= 64;
+	}
+	ps.added[k] = box[1] - (y - 8);
+	box[1] = y - 8;
+	tbx_method(win, 15 /* Window_SetExtent */, (int)box, 0, 0);
 }
 
-void pagesave_open(docwin *w, int kind)
-{
-	int dst[9], pos[2], pages = docwin_pages(w), k;
-	char of[32];
-	if (kind < 0 || kind >= K_COUNT)
-		return;
-	if (docwin_is_counting(w)) {
-		tbx_report("Folio is still counting this book's pages. Try again in a moment.");
-		return;
-	}
-	if (pages <= 0)
-		return;
-	if (!ps.box[kind]) {
-		if (!ps.pages_buf[kind][0])
-			strcpy(ps.pages_buf[kind], "all");
-		if (!ps.dpi_buf[0])
-			strcpy(ps.dpi_buf, "150");
-		if (!(ps.box[kind] = create_box(kind)))
-			return;
-	}
-	if (ps.w && ps.w != w)
-		for (k = 0; k < K_COUNT; k++)
-			if (ps.box[k])
-				tbx_hide(ps.box[k]);
-	ps.w = w;
-	ps.kind = kind;
-	snprintf(of, sizeof of, "of %d", pages);
-	tbx_method(ps.box[kind], 448 /* DisplayField_SetValue */, S_OF, (int)of, 0);
-	dst[0] = docwin_wimp(w);
-	_swix(Wimp_GetWindowState, _IN(1), dst);
-	pos[0] = dst[1] + 64;
-	pos[1] = dst[4] - 64;
-	tbx_show(ps.box[kind], 1, 2, pos, 0, -1);
-}
-
-static void show_saveas(void)
+static ObjectId create_box(int k)
 {
 	static struct {
 		int flags;
@@ -243,57 +188,103 @@ static void show_saveas(void)
 	static const char *const name[K_COUNT] = { "Pages", "Pictures", "Text" };
 	static const int type[K_COUNT] = { 0xadf, 0x1000, 0xfff };
 	static const char *const title[K_COUNT] = { "Save pages as PDF", "Save page pictures", "Save pages as text" };
-	int ptr[5], pos[2], k = ps.kind;
-	if (!ps.saveas[k]) {
-		_kernel_oserror *e;
-		memset(&t[k], 0, sizeof t[k]);
-		t[k].flags = 4;              /* no Selection option; Folio writes it itself */
-		t[k].filename = name[k];
-		t[k].filetype = type[k];
-		t[k].title = title[k];
-		t[k].max_title = 32;
-		e = tbx_create(Class_SaveAs, 100, 0, &t[k], sizeof t[k], &ps.saveas[k]);
-		if (e) {
-			tbx_report_error(e);
-			ps.saveas[k] = 0;
-			return;
-		}
+	_kernel_oserror *e;
+	memset(&t[k], 0, sizeof t[k]);
+	t[k].flags = 4;              /* no Selection option; Folio writes it itself */
+	t[k].filename = name[k];
+	t[k].filetype = type[k];
+	t[k].title = title[k];
+	t[k].max_title = 32;
+	e = tbx_create(Class_SaveAs, 100, 0, &t[k], sizeof t[k], &ps.saveas[k]);
+	if (!e)
+		e = _swix(Toolbox_ObjectMiscOp, _INR(0, 2) | _OUT(0), 0, ps.saveas[k], 0 /* SaveAs_GetWindowID */,
+			&ps.win[k]);
+	if (e) {
+		tbx_report_error(e);
+		ps.saveas[k] = 0;
+		return 0;
 	}
+	add_choices(k);
+	return ps.saveas[k];
+}
+
+void pagesave_open(docwin *w, int kind)
+{
+	int ptr[5], pos[2], pages = docwin_pages(w), k;
+	char of[32];
+	if (kind < 0 || kind >= K_COUNT)
+		return;
+	if (docwin_is_counting(w)) {
+		tbx_report("Folio is still counting this book's pages. Try again in a moment.");
+		return;
+	}
+	if (pages <= 0)
+		return;
+	if (!ps.saveas[kind]) {
+		if (!ps.pages_buf[kind][0])
+			strcpy(ps.pages_buf[kind], "all");
+		if (!ps.dpi_buf[0])
+			strcpy(ps.dpi_buf, "150");
+		if (!create_box(kind))
+			return;
+	}
+	if (ps.w && ps.w != w)
+		for (k = 0; k < K_COUNT; k++)
+			if (ps.saveas[k])
+				tbx_hide(ps.saveas[k]);
+	ps.w = w;
+	ps.kind = kind;
+	snprintf(of, sizeof of, "of %d", pages);
+	tbx_method(ps.win[kind], 448 /* DisplayField_SetValue */, S_OF, (int)of, 0);
 	_swix(Wimp_GetPointerInfo, _IN(1), ptr);
 	pos[0] = ptr[0] - 64;
 	pos[1] = ptr[1] + 64;
-	tbx_show(ps.saveas[k], 0, 2, pos, 0, -1);
+	tbx_show(ps.saveas[kind], 0, 2, pos, 0, -1);
+	/* Open as tall as its extent now is (the Toolbox keeps the size it
+	 * was made with). */
+	if (ps.added[kind]) {
+		int st[9], h = 0, box[4];
+		_swix(Toolbox_ObjectMiscOp, _INR(0, 2) | _OUT(0), 0, ps.win[kind], 0 /* Window_GetWimpHandle */, &h);
+		st[0] = h;
+		if (h && !_swix(Wimp_GetWindowState, _IN(1), st) &&
+				!_swix(Toolbox_ObjectMiscOp, _INR(0, 3), 0, ps.win[kind], 16, box) &&
+				(st[4] - st[2] < box[3] - box[1] || st[3] - st[1] < box[2] - box[0])) {
+			st[2] = st[4] - (box[3] - box[1]);
+			st[3] = st[1] + (box[2] - box[0]);
+			_swix(Wimp_OpenWindow, _IN(1), st);
+		}
+	}
 }
 
-/* Save in the Pages box: check the pages, then ask where. */
-void pagesave_event(int code)
+/* Reads and checks the pages (and resolution) typed in box k. 0 if they're
+ * usable. */
+static int read_choices(int k)
 {
 	char text[64], dpi[8];
-	int k = ps.kind, n;
-	if (code != EV_PAGES_OK || !ps.w)
-		return;
+	int n;
 	text[0] = 0;
-	_swix(Toolbox_ObjectMiscOp, _INR(0, 5), 0, ps.box[k], 513, S_PAGES, text, (int)sizeof text);
+	_swix(Toolbox_ObjectMiscOp, _INR(0, 5), 0, ps.win[k], 513 /* WritableField_GetValue */, S_PAGES, text,
+		(int)sizeof text);
 	text[sizeof text - 1] = 0;
 	snprintf(ps.pages_buf[k], sizeof ps.pages_buf[k], "%s", text);
 	ps.count = docwin_pages(ps.w);
 	free(ps.sel);
 	ps.sel = malloc(ps.count > 0 ? (size_t)ps.count : 1);
 	if (!ps.sel)
-		return;
+		return -1;
 	n = folio_parse_pages(text, ps.count, ps.sel);
 	if (n <= 0) {
 		char m[200];
 		snprintf(m, sizeof m, "Folio can't tell which pages '%s' means. Type page numbers and ranges "
-			"from 1 to %d, such as 1-10, or 1-3, 20, 45-50.", text, ps.count);
+			"from 1 to %d, such as 1-10, or 1-3, 20, 45-50, or all.", text, ps.count);
 		tbx_report(m);
-		return;
+		return -1;
 	}
 	ps.n = n;
 	ps.dpi = 150;
 	if (k == K_PICTURES) {
 		dpi[0] = 0;
-		_swix(Toolbox_ObjectMiscOp, _INR(0, 5), 0, ps.box[k], 513, S_DPI, dpi, (int)sizeof dpi);
+		_swix(Toolbox_ObjectMiscOp, _INR(0, 5), 0, ps.win[k], 513, S_DPI, dpi, (int)sizeof dpi);
 		dpi[sizeof dpi - 1] = 0;
 		ps.dpi = atoi(dpi);
 		if (ps.dpi < 36)
@@ -302,8 +293,7 @@ void pagesave_event(int code)
 			ps.dpi = 600;
 		snprintf(ps.dpi_buf, sizeof ps.dpi_buf, "%d", ps.dpi);
 	}
-	tbx_hide(ps.box[k]);
-	show_saveas();
+	return 0;
 }
 
 static int save_pdf(const char *path)
@@ -431,7 +421,7 @@ int pagesave_saveas_event(int *b)
 	if (b[2] == 0x82bc2) {            /* SaveAs_SaveToFile */
 		const char *path = (const char *)(b + 4);
 		int ok = 0;
-		if (ps.w && ps.sel)
+		if (ps.w && read_choices(k) == 0)
 			ok = k == K_PICTURES ? save_pictures(path) : k == K_TEXT ? save_text(path) : save_pdf(path);
 		_swix(Toolbox_ObjectMiscOp, _INR(0, 3), ok ? 1 : 0, ps.saveas[k], 12, path);
 	}
@@ -444,12 +434,9 @@ void pagesave_forget(docwin *w)
 	if (ps.w != w)
 		return;
 	ps.w = NULL;
-	for (k = 0; k < K_COUNT; k++) {
-		if (ps.box[k])
-			tbx_hide(ps.box[k]);
+	for (k = 0; k < K_COUNT; k++)
 		if (ps.saveas[k])
 			tbx_hide(ps.saveas[k]);
-	}
 }
 
 /* ---- A directory of pictures as a new PDF -------------------------------- */

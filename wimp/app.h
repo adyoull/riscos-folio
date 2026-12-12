@@ -9,7 +9,7 @@
 #include <stdio.h>
 
 #define FOLIO_VERSION_NUM "0.0.1"
-#define FOLIO_VERSION FOLIO_VERSION_NUM "-test79 (26-Nov-2026)"
+#define FOLIO_VERSION FOLIO_VERSION_NUM "-test80 (12-Dec-2026)"
 
 /* Client Toolbox event codes (0x1-0xffff are the client's). */
 enum {
@@ -244,8 +244,11 @@ int thumbs_pointer_page(thumbs *t);
 void thumbs_choose_range(thumbs *t, int first, int n);   /* first -1: none */
 int thumbs_drag_done(const int *box);
 int thumbs_key(const int *block);
+int thumbs_background(unsigned *wake);
+int thumbs_data_load(const int *block);
 void docwin_arrange_move(docwin *w, const unsigned char *chosen, int before);
 void docwin_arrange_delete(docwin *w, const unsigned char *chosen);
+void docwin_arrange_insert(docwin *w, int before, const char *path);
 void docwin_arrange_read(docwin *w, int page);
 void docwin_menu_from_arrange(docwin *w);
 
@@ -349,7 +352,6 @@ void docwin_measure_keep(docwin *w, const char *utf8);
 int docwin_can_annotate(docwin *w);
 /* kind: 0 pages as PDF, 1 page pictures, 2 pages as text */
 void pagesave_open(docwin *w, int kind);
-void pagesave_event(int code);
 int pagesave_saveas_event(int *block);
 void pagesave_forget(docwin *w);
 int pagesave_folder(const char *dir);

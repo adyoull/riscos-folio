@@ -15,8 +15,11 @@
  * picks a page, Adjust adds or takes one away, and dragging over the space
  * between pages picks every page the box touches. Dragging chosen pages
  * moves them to where they're let go; Delete deletes them; ^Z undoes. A
- * double-click goes back to reading at that page. Moving and deleting are
- * docwin_organise's, as from the Pages menu. */
+ * double-click goes back to reading at that page. A file dragged onto the
+ * grid (a PDF, picture or document) is inserted where it's let go, and its
+ * pages are chosen. While pages or a file are dragged, a red bar shows the
+ * gap they'll go in. Moving, deleting and inserting are docwin_organise's,
+ * as from the Pages menu. */
 #include "app.h"
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +57,9 @@ struct thumbs {
 	int anchor;              /* the last page clicked, for Shift-clicks */
 	int dragging;            /* 0, DRAG_MOVE or DRAG_BAND */
 	int drag_page;           /* the page a move drag started on */
+	int marker;              /* where dragged pages or a file would go (gap), or -1 */
+	int mk_x, mk_y1;         /* ... the marker's middle and its row's top (work area) */
+	int pressed;             /* a button went down in this window and is still down */
 };
 
 enum { DRAG_MOVE = 1, DRAG_BAND };
@@ -102,18 +108,35 @@ static int page_at(const thumbs *t, int x, int y)
 }
 
 /* Where pages dropped at a work area point go: before this page (0 to
- * pages). */
-static int gap_at(const thumbs *t, int x, int y)
+ * pages). mx, my1 (if not NULL): where the gap is drawn, the middle of the
+ * space between two thumbnails and its row's top; at the end of a row, the
+ * gap is after its last thumbnail, not before the next row's first. */
+static int gap_at2(const thumbs *t, int x, int y, int *mx, int *my1)
 {
 	int row = (-y - PAD / 2) / row_h(t), col = (x - PAD / 2 + CELL_W / 2) / CELL_W, i;
-	if (row < 0)
-		return 0;
-	if (col < 0)
+	if (row < 0 || y > 0)
+		row = 0;
+	if (col < 0 || x < PAD / 2)
 		col = 0;
 	if (col > cols(t))
 		col = cols(t);
 	i = row * cols(t) + col;
-	return i > t->pages ? t->pages : i;
+	if (i >= t->pages) {
+		/* Past the last page: after it. */
+		i = t->pages;
+		row = t->pages > 0 ? (t->pages - 1) / cols(t) : 0;
+		col = t->pages - row * cols(t);
+	}
+	if (mx)
+		*mx = PAD / 2 + col * CELL_W;
+	if (my1)
+		*my1 = -PAD - row * row_h(t);
+	return i;
+}
+
+static int gap_at(const thumbs *t, int x, int y)
+{
+	return gap_at2(t, x, y, NULL, NULL);
 }
 
 /* Screen to work area coordinates. */
@@ -161,6 +184,7 @@ thumbs *thumbs_new(docwin *w)
 	}
 	t->w = w;
 	t->current = -1;
+	t->marker = -1;
 	t->next = all;
 	all = t;
 	return t;
@@ -346,7 +370,7 @@ void thumbs_layout(thumbs *t, float page_w, float page_h, int pages, folio_page_
 		t->page_w = page_w;
 		t->page_h = page_h;
 		if (t->shown)
-			_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, 0, -0x1000000, VIS_W, 0);
+			_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, 0, -0x1000000, 0x1000000, 0);   /* all of it: arranging, it's as wide as the window */
 	}
 	if (pages != t->pages) {
 		int i;
@@ -357,7 +381,7 @@ void thumbs_layout(thumbs *t, float page_w, float page_h, int pages, folio_page_
 		t->pages = pages;
 		set_extent(t);
 		if (t->shown)
-			_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, 0, -0x1000000, VIS_W, 0);
+			_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, 0, -0x1000000, 0x1000000, 0);   /* all of it: arranging, it's as wide as the window */
 	}
 }
 
@@ -538,6 +562,11 @@ void thumbs_redraw(thumbs *t, int *b)
 					x0 + (TW - tw) / 2, y0 - LABEL / 2);
 			}
 		}
+		if (t->arrange && t->marker >= 0) {
+			/* The gap pages would go in: a bar, like a caret. */
+			int mx = ox + t->mk_x, my1 = oy + t->mk_y1;
+			fill(0x0000c800u, mx - 4, my1 - t->th - LABEL + 4, mx + 3, my1 + 11);
+		}
 		_swix(Wimp_GetRectangle, _IN(1) | _OUT(0), b, &more);
 	}
 	if (refit)
@@ -585,6 +614,8 @@ void thumbs_arrange(thumbs *t, int on, int top)
 	t->arrange = on;
 	t->cols = 0;
 	t->anchor = -1;
+	t->marker = -1;
+	t->pressed = 0;
 	if (t->sel)
 		memset(t->sel, 0, (size_t)t->cap);
 	if (on) {
@@ -634,6 +665,92 @@ void thumbs_choose_range(thumbs *t, int first, int n)
 		t->sel[i] = i >= first && i < first + n;
 	t->anchor = first;
 	redraw_all(t);
+}
+
+/* The marker's box (work area), for redrawing it. */
+static void marker_box(const thumbs *t, int *x0, int *y0, int *x1, int *y1)
+{
+	*x0 = t->mk_x - 8;
+	*x1 = t->mk_x + 8;
+	*y0 = t->mk_y1 - t->th - LABEL;
+	*y1 = t->mk_y1 + 16;
+}
+
+/* Shows the marker at the gap under work area point x, y; or hides it (gap
+ * -1). */
+static void set_marker(thumbs *t, int show, int x, int y)
+{
+	int g = -1, mx = 0, my1 = 0, b0, b1, b2, b3;
+	if (show)
+		g = gap_at2(t, x, y, &mx, &my1);
+	if (g == t->marker && (g < 0 || (mx == t->mk_x && my1 == t->mk_y1)))
+		return;
+	if (t->marker >= 0) {
+		marker_box(t, &b0, &b1, &b2, &b3);
+		_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, b0, b1, b2, b3);
+	}
+	t->marker = g;
+	t->mk_x = mx;
+	t->mk_y1 = my1;
+	if (g >= 0) {
+		marker_box(t, &b0, &b1, &b2, &b3);
+		_swix(Wimp_ForceRedraw, _INR(0, 4), t->wimp, b0, b1, b2, b3);
+	}
+}
+
+/* Background (each poll): keeps the marker under the pointer while pages
+ * are dragged, or while something is dragged in from another task (a file
+ * from the Filer: the Wimp tells nobody else about that drag, so a button
+ * held down over the grid, that wasn't pressed in it, is taken for one).
+ * 1 if it wants null events at once (dragging pages); else, while a grid is
+ * open, *wake is brought forward to look again shortly. */
+int thumbs_background(unsigned *wake)
+{
+	thumbs *t;
+	int want = 0, open = 0;
+	for (t = all; t; t = t->next) {
+		int ptr[5], over, show;
+		if (!t->arrange || !t->shown) {
+			if (t->marker >= 0)
+				set_marker(t, 0, 0, 0);
+			continue;
+		}
+		open = 1;
+		_swix(Wimp_GetPointerInfo, _IN(1), ptr);
+		if (!(ptr[2] & 5))
+			t->pressed = 0;
+		over = ptr[3] == t->wimp;
+		show = over && (t->dragging == DRAG_MOVE ||
+			(!t->dragging && !t->pressed && (ptr[2] & 5)));
+		if (show)
+			to_work(t, &ptr[0], &ptr[1]);
+		set_marker(t, show, ptr[0], ptr[1]);
+		if (t->dragging == DRAG_MOVE)
+			want = 1;
+	}
+	if (open && !want) {
+		unsigned now, when;
+		_swix(OS_ReadMonotonicTime, _OUT(0), &now);
+		when = now + 5;
+		if (!*wake || (int)(*wake - when) > 0)
+			*wake = when;
+	}
+	return want;
+}
+
+/* Message_DataLoad on the grid: the file's pages go in where it was
+ * dropped. 1 if taken. */
+int thumbs_data_load(const int *b)
+{
+	thumbs *t = thumbs_from_wimp(b[5]);
+	int x = b[7], y = b[8], before;
+	if (!t || !t->arrange || b[10] == 0x1000)
+		return 0;
+	to_work(t, &x, &y);
+	before = gap_at(t, x, y);
+	set_marker(t, 0, 0, 0);
+	docwin_arrange_insert(t->w, before, (const char *)(b + 11));
+	return 1;
 }
 
 /* A drag: a box the size of a thumbnail for pages being moved, or a
@@ -698,6 +815,7 @@ int thumbs_drag_done(const int *box)
 		}
 	}
 	t->dragging = 0;
+	set_marker(t, 0, 0, 0);
 	return 1;
 }
 
@@ -706,6 +824,7 @@ static void arrange_click(thumbs *t, int *b)
 	int x = b[0], y = b[1], i;
 	to_work(t, &x, &y);
 	i = page_at(t, x, y);
+	t->pressed = 1;          /* (a button held here isn't a drag from elsewhere) */
 	_swix(Wimp_SetCaretPosition, _INR(0, 5), t->wimp, -1, 0, 0, 1 << 25, -1);
 	switch (b[2]) {
 	case 2:          /* Menu: the document's menu, for the page under it */

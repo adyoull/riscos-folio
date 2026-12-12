@@ -117,6 +117,7 @@ static void hdr(gadget_hdr *h, int type, int size, int id, int x0, int y0, int x
 static void label(label_gadget *l, int id, int y1, const char *text)
 {
 	hdr(&l->h, 320, sizeof *l, id, 16, y1 - 48, COL - 8, y1, NULL);
+	l->h.flags = 1;                    /* no box */
 	l->label = text;
 }
 
@@ -135,6 +136,14 @@ static void button(button_gadget *b, int id, int flags, int x0, int y1, int x1, 
 {
 	hdr(&b->h, 128, sizeof *b, id, x0, y1 - 68, x1, y1, help);
 	b->h.flags = flags;
+	/* Not the default button: the size of a default button's slab, inside
+	 * its yellow border (Style Guide), in the same space. */
+	if (!(flags & 1)) {
+		b->h.x0 += 8;
+		b->h.y0 += 8;
+		b->h.x1 -= 8;
+		b->h.y1 -= 8;
+	}
 	b->text = text;
 	b->max_text = (int)strlen(text) + 1;
 	b->event = event;
@@ -158,6 +167,7 @@ static ObjectId create_window(void)
 
 	memset(&g, 0, sizeof g);
 	hdr(&g.addr_l.h, 320, sizeof g.addr_l, S_ADDR_L, 16, y - 52, COL - 8, y - 4, NULL);
+	g.addr_l.h.flags = 1;
 	g.addr_l.label = "Scanner";
 	hdr(&g.addr.h, 512, sizeof g.addr, S_ADDR, COL, y - 56, BOX_W - 200, y,
 		"Type the scanner's network address, such as 192.168.0.40, or click Find.|MA port or path can follow: "
@@ -214,6 +224,7 @@ static ObjectId create_window(void)
 		g.bright.before = g.bright.after = -1;
 		g.bright.display_length = 120;
 		hdr(&g.contrast_l.h, 320, sizeof g.contrast_l, S_CONTRAST_L, COL + 240, y - 48, COL + 440, y, NULL);
+		g.contrast_l.h.flags = 1;
 		g.contrast_l.label = "Contrast";
 		hdr(&g.contrast.h, 832, sizeof g.contrast, S_CONTRAST, COL + 456, y - 52, COL + 672, y + 4, help_c);
 		g.contrast.h.flags = (1 << 2) | (1 << 4) | (1 << 8);

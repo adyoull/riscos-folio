@@ -54,7 +54,7 @@ a { color:#1f5fa8; }
 <h1>Folio User Guide</h1>
 <p>Reading, marking up and making PDFs and ebooks on RISC OS</p>
 <p>Start here if you've only ever opened a PDF to read it. If you know PDFs inside out, the Technical Stuff boxes and Chapter 21 are for you.</p>
-<span class="badge">Folio 0.0.1-test79</span>
+<span class="badge">Folio 0.0.1-test80</span>
 </div>
 </header>
 <main>
@@ -389,7 +389,8 @@ a { color:#1f5fa8; }
 <ul>
 <li><b>Select</b> on a page chooses it; <b>Adjust</b> adds a page or takes it away; <kbd>Shift</kbd> with <b>Select</b> chooses every page from the last one clicked; <kbd>Ctrl</kbd>+<kbd>A</kbd> chooses them all.</li>
 <li>Drag over the space between pages to choose every page the box touches (with <b>Adjust</b>, they're added).</li>
-<li>Drag the chosen pages and let go in the gap where they should go: over the left half of a page puts them in front of it, over the right half after it, and past the last page at the end.</li>
+<li>Drag the chosen pages and let go in the gap where they should go: over the left half of a page puts them in front of it, over the right half after it, and past the last page at the end. A red bar shows the gap they'll go in.</li>
+<li>Drag a PDF, a picture or another document Folio reads onto the grid to insert its pages where you let go (the red bar shows where). The new pages are chosen afterwards, so you can drag, turn or delete them straight away. Pages inserted with <b>Insert pages from file...</b> are chosen too.</li>
 <li><kbd>Delete</kbd> deletes the chosen pages. <b>Delete pages...</b> and <b>Move pages...</b> on the Pages menu start with the chosen pages typed in.</li>
 <li>Double-click a page to go back to reading at that page, or press <kbd>Return</kbd> to read from the first chosen page; <kbd>Escape</kbd> clears the choice, and again goes back to reading. Choosing <b>Arrange pages</b> again does too.</li>
 </ul>
@@ -444,8 +445,8 @@ a { color:#1f5fa8; }
 <figure><img src="images/save-pages.png" alt="Save pages as PDF"><figcaption>Save pages as PDF, for pages 1 to 3.</figcaption></figure>
 <table>
 <tr><th>Item</th><th>Makes</th></tr>
-<tr><td>Save pages as PDF...</td><td>A new PDF of some of the pages. Type which, click <b>Save</b>, and drag the icon to a directory. A PDF's pages are copied just as they are. Other documents' pages (CBZ, XPS, ebooks) are drawn into PDF pages; a CBZ of JPEGs becomes a PDF of the same JPEGs.</td></tr>
-<tr><td>Save page pictures...</td><td>A directory of pictures, Page001, Page002 and so on. A page that is one picture (a scanned page) gives that picture just as the PDF stores it: a JPEG comes out as the same JPEG, byte for byte, and any other picture as a PNG of it. Other pages are drawn as PNGs, at 150 dpi unless you change it.</td></tr>
+<tr><td>Save pages as PDF...</td><td>A new PDF of some of the pages. Type which pages in the save box, then drag the icon to a directory (or type a full name and click <b>Save</b>). A PDF's pages are copied just as they are. Other documents' pages (CBZ, XPS, ebooks) are drawn into PDF pages; a CBZ of JPEGs becomes a PDF of the same JPEGs.</td></tr>
+<tr><td>Save page pictures...</td><td>A directory of pictures, Page001, Page002 and so on. A page that is one picture (a scanned page) gives that picture just as the PDF stores it: a JPEG comes out as the same JPEG, byte for byte, and any other picture as a PNG of it. Other pages are drawn as PNGs, at the resolution in the save box: 150 dpi unless you change it.</td></tr>
 <tr><td>Save pages as text...</td><td>A text file of the pages' text, a paragraph to a line (Edit and StrongED wrap it to the window), with a blank line between paragraphs. Words split at a line's end are joined again.</td></tr>
 <tr><td>Export page as Draw...</td><td>The page you're reading as a Draw file: drag its icon to a directory, or straight into Draw. Lines and shapes become Draw paths, text becomes outlines (so it looks the same without the document's fonts), and each picture becomes a sprite of its own. <b>Pictures</b> in the box chooses their resolution: <b>As in the PDF</b>, or shrunk to <b>150 dpi</b> or <b>90 dpi (screen)</b>.</td></tr>
 </table>
