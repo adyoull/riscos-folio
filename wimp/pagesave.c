@@ -76,7 +76,8 @@ static void hdr(gadget_hdr *h, int type, int size, int id, int x0, int y0, int x
 	h->max_help = help ? (int)strlen(help) + 1 : 0;
 }
 
-#define BOX_W 432
+#define BOX_W 400
+enum { SA_ICON = 0x82bc00, SA_NAME, SA_CANCEL, SA_SAVE };   /* the SaveAs window's own parts */
 
 static void add(ObjectId win, void *gadget)
 {
@@ -110,19 +111,27 @@ static void add_choices(int k)
 		if (h && !_swix(Wimp_GetWindowState, _IN(1), st) && st[4] - st[2] > 0)
 			box[1] = box[3] - (st[4] - st[2]);
 	}
-	/* Wide enough for our rows: wider than the Toolbox makes it, with its
-	 * own parts (the icon, name and buttons) moved along to stay in the
-	 * middle. Their ids are the Toolbox's (&82bc000 on); those it has are
-	 * moved. */
-	if (box[2] - box[0] < BOX_W) {
-		int dx = (BOX_W - (box[2] - box[0])) / 2, id, bb[4];
-		for (id = 0x82bc000; id < 0x82bc010; id++)
-			if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72 /* Gadget_GetBBox */, id, bb)) {
-				bb[0] += dx;
-				bb[2] += dx;
-				_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71 /* Gadget_MoveGadget */, id, bb);
-			}
-		box[2] = box[0] + BOX_W;
+	/* The box laid out again, BOX_W wide: the Toolbox's icon in the middle
+	 * at the top, its name field across, then our rows, then Cancel and
+	 * Save at the bottom right (their sizes kept). Its parts are
+	 * &82bc00 (icon), &82bc01 (name), &82bc02 (Cancel), &82bc03 (Save). */
+	{
+		int bb[4];
+		box[0] = 0;
+		box[2] = BOX_W;
+		box[3] = 0;
+		if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72 /* Gadget_GetBBox */, SA_ICON, bb)) {
+			int iw = bb[2] - bb[0];
+			bb[0] = (BOX_W - iw) / 2;
+			bb[2] = bb[0] + iw;
+			_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71 /* Gadget_MoveGadget */, SA_ICON, bb);
+		}
+		if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72, SA_NAME, bb)) {
+			bb[0] = 16;
+			bb[2] = BOX_W - 16;
+			_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71, SA_NAME, bb);
+			box[1] = bb[1];
+		}
 	}
 	w = box[2];
 	y = box[1] - 8;
@@ -170,8 +179,31 @@ static void add_choices(int k)
 		add(win, &l);
 		y -= 64;
 	}
-	ps.added[k] = box[1] - (y - 8);
+	/* Cancel and Save, at the bottom right, Cancel level with Save's slab. */
+	{
+		int sb[4], cb[4], sw = 128, sh = 68, cw = 128, ch = 52, top = y - 8;
+		if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72, SA_SAVE, sb)) {
+			sw = sb[2] - sb[0];
+			sh = sb[3] - sb[1];
+		}
+		if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72, SA_CANCEL, cb)) {
+			cw = cb[2] - cb[0];
+			ch = cb[3] - cb[1];
+		}
+		sb[2] = BOX_W - 16;
+		sb[0] = sb[2] - sw;
+		sb[3] = top;
+		sb[1] = top - sh;
+		_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71, SA_SAVE, sb);
+		cb[2] = sb[0] - 16;
+		cb[0] = cb[2] - cw;
+		cb[3] = top - (sh - ch) / 2;
+		cb[1] = cb[3] - ch;
+		_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71, SA_CANCEL, cb);
+		y = top - sh - 8;
+	}
 	box[1] = y - 8;
+	ps.added[k] = 1;
 	tbx_method(win, 15 /* Window_SetExtent */, (int)box, 0, 0);
 }
 
@@ -248,7 +280,7 @@ void pagesave_open(docwin *w, int kind)
 		st[0] = h;
 		if (h && !_swix(Wimp_GetWindowState, _IN(1), st) &&
 				!_swix(Toolbox_ObjectMiscOp, _INR(0, 3), 0, ps.win[kind], 16, box) &&
-				(st[4] - st[2] < box[3] - box[1] || st[3] - st[1] < box[2] - box[0])) {
+				(st[4] - st[2] != box[3] - box[1] || st[3] - st[1] != box[2] - box[0])) {
 			st[2] = st[4] - (box[3] - box[1]);
 			st[3] = st[1] + (box[2] - box[0]);
 			_swix(Wimp_OpenWindow, _IN(1), st);
