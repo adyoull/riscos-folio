@@ -113,7 +113,7 @@ static void add_choices(int k)
 	}
 	/* The box laid out again, BOX_W wide: the Toolbox's icon in the middle
 	 * at the top, its name field across, then our rows, then Cancel and
-	 * Save at the bottom right (their sizes kept). Its parts are
+	 * Save sharing the width below. Its parts are
 	 * &82bc00 (icon), &82bc01 (name), &82bc02 (Cancel), &82bc03 (Save). */
 	{
 		int bb[4];
@@ -179,7 +179,7 @@ static void add_choices(int k)
 		add(win, &l);
 		y -= 64;
 	}
-	/* Cancel and Save, at the bottom right, Cancel level with Save's slab. */
+	/* Cancel and Save across the bottom, Cancel level with Save's slab. */
 	{
 		int sb[4], cb[4], sw = 128, sh = 68, cw = 128, ch = 52, top = y - 8;
 		if (!_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 72, SA_SAVE, sb)) {
@@ -190,13 +190,17 @@ static void add_choices(int k)
 			cw = cb[2] - cb[0];
 			ch = cb[3] - cb[1];
 		}
+		/* Across the box, under the name field (16 to BOX_W - 16):
+		 * Cancel on the left half, Save (with its border) on the right. */
+		(void)sw;
+		(void)cw;
+		sb[0] = BOX_W / 2;
 		sb[2] = BOX_W - 16;
-		sb[0] = sb[2] - sw;
 		sb[3] = top;
 		sb[1] = top - sh;
 		_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71, SA_SAVE, sb);
-		cb[2] = sb[0] - 16;
-		cb[0] = cb[2] - cw;
+		cb[0] = 16;
+		cb[2] = BOX_W / 2 - 8;
 		cb[3] = top - (sh - ch) / 2;
 		cb[1] = cb[3] - ch;
 		_swix(Toolbox_ObjectMiscOp, _INR(0, 4), 0, win, 71, SA_CANCEL, cb);
