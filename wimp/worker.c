@@ -11,11 +11,24 @@
  *
  * Threads only run while Folio has the machine: UnixLib's ticker switches
  * threads as Wimp_Poll returns and on its own ticks (UnixLib 5.0.3.1 K9),
- * with PThreadTicker loaded by !Run. */
+ * with PThreadTicker loaded by !Run.
+ *
+ * Other cores (MWC): when MWC is loaded, the worker asks UnixLib for a core
+ * of its own (Folio$MWC 0 says no), so pages are drawn while the desktop
+ * goes on as usual on core 0; worker_slice then gives nothing up. Without
+ * MWC the request is ignored and all is as above. The two threads share
+ * only what core_mutex and job_mutex guard, and 'state', which is read
+ * outside the lock with acquire ordering (the worker sets it under
+ * job_mutex after writing the job's results). */
+#define _GNU_SOURCE        /* UnixLib's pthread_*_np */
+#if defined(__riscos__) && !defined(FOLIO_RISCPC)
+#define FOLIO_MWC          /* UnixLib 5.0.3.14 on: threads on other cores (MWC) */
+#endif
 #include "worker.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
 #include <swis.h>
 #ifdef __riscos__
 #define yield() pthread_yield()       /* UnixLib */
@@ -32,6 +45,22 @@ static pthread_cond_t job_cond = PTHREAD_COND_INITIALIZER;
 static volatile int state = IDLE;
 static render_job job;
 static int started;
+static int refused;             /* Folio$MWC 0 */
+static int parallel;            /* the worker has a core of its own (MWC) */
+
+/* 'state' outside job_mutex: the worker's results (in 'job' and its
+ * sprite) are seen before the state that says they're there. */
+#ifdef FOLIO_RISCPC
+/* One core and an ARMv3: a plain read (GCC 4.7 has no barrier for it). */
+#define state_now() (state)
+#define state_set(v) (state = (v))
+#else
+static int state_now(void)
+{
+	return __atomic_load_n(&state, __ATOMIC_ACQUIRE);
+}
+#define state_set(v) __atomic_store_n(&state, (v), __ATOMIC_RELEASE)
+#endif
 
 void core_lock(void) { pthread_mutex_lock(&core_mutex); }
 void core_unlock(void) { pthread_mutex_unlock(&core_mutex); }
@@ -154,13 +183,20 @@ static void run_job(void)
 	job.cs = (int)(now_cs() - t0);
 }
 
+static pthread_t thread;
+static int ending;		/* under job_mutex: worker_quit */
+
 static void *worker_main(void *arg)
 {
 	(void)arg;
 	for (;;) {
 		pthread_mutex_lock(&job_mutex);
-		while (state != QUEUED)
+		while (state != QUEUED && !ending)
 			pthread_cond_wait(&job_cond, &job_mutex);
+		if (ending) {
+			pthread_mutex_unlock(&job_mutex);
+			return NULL;
+		}
 		state = RUNNING;
 		stage = WORKER_STARTED;
 		pthread_mutex_unlock(&job_mutex);
@@ -175,30 +211,99 @@ static void *worker_main(void *arg)
 
 int worker_init(void)
 {
-	pthread_t t;
 	pthread_attr_t attr;
+	int want = 0;
 	pthread_attr_init(&attr);
 	/* MuPDF's interpreter and rasteriser recurse; give them room. */
 	pthread_attr_setstacksize(&attr, 1024 * 1024);
-	if (pthread_create(&t, &attr, worker_main, NULL))
+#ifdef FOLIO_MWC
+	{
+		/* Another core if MWC is loaded (UnixLib ignores the request if
+		 * it isn't), unless Folio$MWC is 0. */
+		const char *v = getenv("Folio$MWC");
+		if (v) {	/* "0", allowing spaces (a Set line can end in one) */
+			v += strspn(v, " ");
+			if (*v == '0' && !v[1 + strspn(v + 1, " ")])
+				want = 0;
+			else
+				want = 1;
+		} else {
+			want = 1;
+		}
+		pthread_attr_setmwc_np(&attr, want);
+	}
+#endif
+	if (pthread_create(&thread, &attr, worker_main, NULL)) {
+		pthread_attr_destroy(&attr);
 		return -1;
+	}
+	pthread_attr_destroy(&attr);
+	(void)want;
+#ifdef FOLIO_MWC
+	pthread_setname_np(thread, "Folio pages");
+	/* On a worker core? UnixLib widens the priority range (0..0 to
+	 * -16..15) once the program has a thread there, with MWC 1.17 or later
+	 * (level 16). With an older MWC this says no: the worker still gets
+	 * its slices as before, which costs only a little time. */
+	parallel = want && sched_get_priority_max(SCHED_OTHER) > 0;
+	refused = !want;
+#endif
 	started = 1;
 	return 0;
 }
 
+/* At quit: stop any job, then end the thread and wait for it, so that it
+ * isn't left for UnixLib to kill at exit (on another core under MWC). */
+void worker_quit(void)
+{
+	if (!started)
+		return;
+	worker_stop_for(NULL);
+	pthread_mutex_lock(&job_mutex);
+	ending = 1;
+	pthread_cond_broadcast(&job_cond);
+	pthread_mutex_unlock(&job_mutex);
+	pthread_join(thread, NULL);
+	started = 0;
+}
+
+int worker_parallel(void)
+{
+	return parallel;
+}
+
+int worker_mwc_refused(void)
+{
+	return refused;
+}
+
 int worker_idle(void)
 {
-	return state == IDLE;
+	return state_now() == IDLE;
 }
 
 int worker_busy(void)
 {
-	return state == QUEUED || state == RUNNING;
+	int s = state_now();
+	return s == QUEUED || s == RUNNING;
+}
+
+/* Background (each poll): while the worker draws on its own core there's
+ * nothing for the poll loop to give it, so instead of null events it asks
+ * to be woken shortly, to take the page when it's done. */
+int worker_background(unsigned *wake)
+{
+	if (parallel && worker_busy()) {
+		unsigned when = now_cs() + 2;
+		if (!*wake || (int)(*wake - when) > 0)
+			*wake = when;
+	}
+	return 0;
 }
 
 int worker_submit(const render_job *j)
 {
-	if (state != IDLE)
+	if (state_now() != IDLE)
 		return -1;
 	if (!started) {
 		/* No thread: draw it now, in the poll loop. */
@@ -223,23 +328,24 @@ int worker_submit(const render_job *j)
 
 const render_job *worker_current(void)
 {
-	return state == IDLE ? NULL : &job;
+	return state_now() == IDLE ? NULL : &job;
 }
 
 int worker_slice(int cs)
 {
 	unsigned t0 = now_cs();
-	while (worker_busy() && (int)(now_cs() - t0) < cs)
+	/* On its own core it needs no time from this one. */
+	while (!parallel && worker_busy() && (int)(now_cs() - t0) < cs)
 		yield();
-	return state == DONE;
+	return state_now() == DONE;
 }
 
 int worker_take(render_job *out)
 {
-	if (state != DONE)
+	if (state_now() != DONE)
 		return 0;
 	*out = job;
-	state = IDLE;
+	state_set(IDLE);
 	return 1;
 }
 
@@ -262,7 +368,7 @@ void worker_abort_current(void)
 void worker_stop_for(void *owner)
 {
 	render_job r;
-	if (state == IDLE)
+	if (state_now() == IDLE)
 		return;
 	if (owner && job.owner != owner)
 		return;

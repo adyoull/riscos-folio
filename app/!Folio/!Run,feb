@@ -1,5 +1,5 @@
 | !Run for Folio, a reader for PDF and ebook files.
-| Built with riscos-crossdev 1.14 (GCC 10.2, UnixLib 5.0.3.12), statically
+| Built with riscos-crossdev 1.18 (GCC 10.2, UnixLib 5.0.3.16), statically
 | linked with MuPDF 1.28.5, and converted to an Absolute file.
 Set Folio$Dir <Obey$Dir>
 IconSprites <Folio$Dir>.!Sprites
@@ -11,6 +11,9 @@ RMEnsure ARMEABISupport 0 IfThere System:Modules.ARMEABISupport Then RMLoad Syst
 RMEnsure ARMEABISupport 0 Error Folio needs the ARMEABISupport module. Install it with PackMan.
 | PThreadTicker (from riscos-unixlib) runs UnixLib's thread switcher, which
 | gives Folio's page-drawing thread its time. A newer copy in !System wins.
+| With MWC loaded, the page-drawing thread runs on another core instead.
+| Folio doesn't need MWC. To keep it on this core:
+| Set Folio$MWC 0
 RMEnsure PThreadTicker 0.01 IfThere System:Modules.PThrTicker Then RMLoad System:Modules.PThrTicker
 RMEnsure PThreadTicker 0.01 RMLoad <Folio$Dir>.PThrTicker
 

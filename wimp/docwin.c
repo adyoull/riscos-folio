@@ -1783,7 +1783,10 @@ int docwin_background(void)
 		if (worker_slice(5) && worker_take(&r))
 			take_result(&r);
 		TRACE("back from the worker, stage %d", worker_stage());
-		busy = 1;
+		/* On a core of its own (MWC), worker_background has the poll loop
+		 * woken shortly instead of null events. */
+		if (!worker_parallel())
+			busy = 1;
 	}
 	for (w = windows; w; w = w->next) {
 		busy |= sel_drag_tick(w);

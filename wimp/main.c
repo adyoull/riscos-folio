@@ -692,6 +692,12 @@ int main(int argc, char **argv)
 	}
 	if (worker_init())
 		app_log("no worker thread: pages will be drawn in the poll loop");
+	else if (worker_parallel())
+		app_log("pages are drawn on another core (MWC %s)", getenv("MWC$Version") ? getenv("MWC$Version") : "");
+	else {
+		app_log("pages are drawn on this core (%s)", worker_mwc_refused() ? "Folio$MWC is 0" :
+			getenv("MWC$Level") ? "no other core from MWC" : "MWC isn't loaded");
+	}
 	speech_init();
 	speech_set_speed(app.ch.speed);
 	ocr_plugin_init();
@@ -894,6 +900,7 @@ int main(int argc, char **argv)
 		busy |= print_background();
 		busy |= speech_background(&wake);
 		busy |= scanui_background(&wake);
+		busy |= worker_background(&wake);
 		busy |= annotlist_background();
 		xfaui_background();
 		busy |= mysig_background();
@@ -903,6 +910,7 @@ int main(int argc, char **argv)
 	speech_quit();
 	dict_quit();
 	bookshelf_quit();
+	worker_quit();
 	app_log("quit");
 	return 0;
 }

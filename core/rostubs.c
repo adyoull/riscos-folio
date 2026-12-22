@@ -21,12 +21,5 @@ FILE *fmemopen(void *buf, size_t size, const char *mode)
 	return NULL;
 }
 
-/* Tesseract asks for the CPU's features (Linux AT_HWCAP) to choose its NEON
- * code. Every ARM that runs this hard-float build of RISC OS has NEON
- * (Cortex-A7, A8, A9, A15, A53, A72); Folio's speech code relies on it too. */
-#define AT_HWCAP 16
-#define HWCAP_NEON (1 << 12)
-unsigned long getauxval(unsigned long type)
-{
-	return type == AT_HWCAP ? HWCAP_NEON : 0;
-}
+/* getauxval (Tesseract's NEON check) was here; UnixLib has its own from
+ * 5.0.3.16 (crossdev 1.18), which reads the CPU's real features. */

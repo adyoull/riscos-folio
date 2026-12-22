@@ -41,6 +41,10 @@ typedef struct {
 } render_job;
 
 int worker_init(void);
+void worker_quit(void);
+int worker_parallel(void);
+int worker_mwc_refused(void);   /* Folio$MWC 0 kept the worker on this core */          /* drawing on a core of its own (MWC) */
+int worker_background(unsigned *wake);
 int worker_idle(void);              /* nothing queued, running or waiting to be taken */
 int worker_busy(void);              /* queued or running */
 int worker_submit(const render_job *j);

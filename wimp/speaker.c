@@ -4,6 +4,10 @@
  * global state); the voice too. The main thread hands over chunks of text
  * and takes back sentences of audio; a generation number throws away
  * anything made before speaker_stop(). */
+#define _GNU_SOURCE        /* UnixLib's pthread_*_np */
+#if defined(__riscos__) && !defined(FOLIO_RISCPC)
+#define FOLIO_MWC          /* UnixLib 5.0.3.14 on: threads on other cores (MWC) */
+#endif
 #include "speaker.h"
 #include "pvoice.h"
 #include "pv_espeak.h"
@@ -325,6 +329,11 @@ int speaker_start(const char *vp, const char *ed)
 	pthread_attr_init(&attr);
 	/* eSpeak's clause translation has large local buffers. */
 	pthread_attr_setstacksize(&attr, 1024 * 1024);
+#ifdef FOLIO_MWC
+	/* Core 0 always, even if UnixLib$MWC asks for every thread on other
+	 * cores: it feeds the sound system. */
+	pthread_attr_setmwc_np(&attr, 0);
+#endif
 	rc = pthread_create(&thread, &attr, main_loop, NULL);
 	pthread_attr_destroy(&attr);
 	if (rc) {

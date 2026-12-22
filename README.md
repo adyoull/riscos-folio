@@ -5,7 +5,7 @@ It's built on [MuPDF](https://mupdf.com) with a native front end that follows
 the RISC OS Style Guide, and takes its ideas for markup and reading from
 Flexcil. "Folio" is a working name.
 
-Status: **test builds** (0.0.1-test80). It's used day to day on a Raspberry Pi
+Status: **test builds** (0.0.1-test81). It's used day to day on a Raspberry Pi
 running RISC OS 5, but expect rough edges. The design is in
 [`docs/DESIGN.md`](docs/DESIGN.md).
 
@@ -137,6 +137,11 @@ ARMEABISupport and PThreadTicker modules (PThreadTicker is in the zip).
 Looking words up needs the network; Folio loads URL_Fetcher, AcornHTTP and
 AcornSSL from !System when it first needs them.
 
+With MWC (multicore support) loaded, Folio draws pages on another core, so
+the desktop isn't slowed by a heavy page. It doesn't need MWC: without it,
+pages are drawn on the one core as before. `*Set Folio$MWC 0` before
+starting Folio keeps everything on one core.
+
 Unzip `Folio-<version>.zip` (with filetypes) and double-click `!Folio`.
 `!Folio.!Help` describes everything. If something goes wrong,
 `<Wimp$ScrapDir>.FolioLog` says what Folio did (it starts afresh each run). Report problems, with the log, in Folio's thread on the [RISC OS Open forum](https://www.riscosopen.org/forum/) or as a [GitHub issue](https://github.com/adyoull/riscos-folio/issues).
@@ -144,14 +149,14 @@ Unzip `Folio-<version>.zip` (with filetypes) and double-click `!Folio`.
 ## Building
 
 Folio is cross-built on Linux (x86-64) with the
-[riscos-crossdev](https://github.com/adyoull/riscos-crossdev) 1.14 toolchain (GCC 10.2,
-[riscos-unixlib](https://github.com/adyoull/riscos-unixlib) 5.0.3.12, ELF to AIF). The tests run on ARM Linux under
+[riscos-crossdev](https://github.com/adyoull/riscos-crossdev) 1.18 toolchain (GCC 10.2,
+[riscos-unixlib](https://github.com/adyoull/riscos-unixlib) 5.0.3.16, ELF to AIF). The tests run on ARM Linux under
 `qemu-arm-aligntrap`, which applies RISC OS's alignment rules.
 
 The simplest way is riscos-crossdev's container image, which has the
 toolchain and everything else:
 
-    docker run --rm -v "$PWD":/src ghcr.io/adyoull/riscos-crossdev:1.14 make ci
+    docker run --rm -v "$PWD":/src ghcr.io/adyoull/riscos-crossdev:1.18 make ci
 
 `make ci` does all of it from a clean checkout: MuPDF 1.28.5 (patched),
 expat and fontconfig, the [riscos-pvoice](https://github.com/adyoull/riscos-pvoice)
