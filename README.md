@@ -5,7 +5,7 @@ It's built on [MuPDF](https://mupdf.com) with a native front end that follows
 the RISC OS Style Guide, and takes its ideas for markup and reading from
 Flexcil. "Folio" is a working name.
 
-Status: **test builds** (0.0.1-test81). It's used day to day on a Raspberry Pi
+Status: **test builds** (0.0.1-test82). It's used day to day on a Raspberry Pi
 running RISC OS 5, but expect rough edges. The design is in
 [`docs/DESIGN.md`](docs/DESIGN.md).
 
@@ -137,9 +137,9 @@ ARMEABISupport and PThreadTicker modules (PThreadTicker is in the zip).
 Looking words up needs the network; Folio loads URL_Fetcher, AcornHTTP and
 AcornSSL from !System when it first needs them.
 
-With MWC (multicore support) loaded, Folio draws pages on another core, so
-the desktop isn't slowed by a heavy page. It doesn't need MWC: without it,
-pages are drawn on the one core as before. `*Set Folio$MWC 0` before
+With MWC (multicore support) loaded, Folio draws pages and makes its
+read-aloud voice on other cores, leaving the first core to the desktop. It
+doesn't need MWC: without it, everything runs on the one core as before. `*Set Folio$MWC 0` before
 starting Folio keeps everything on one core.
 
 Unzip `Folio-<version>.zip` (with filetypes) and double-click `!Folio`.

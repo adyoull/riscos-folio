@@ -682,7 +682,7 @@ int speech_background(unsigned *wake)
 	}
 	if (st == SP_LOADING) {
 		if (!sp.loading_said++)
-			app_log("speech: loading the voice");
+			app_log("speech: loading the voice (%s)", speaker_parallel() ? "the voice is made on another core" : "on this core");
 	} else {
 		fetch_more();
 		if (!sp.open && ssb_open(speaker_rate())) {
@@ -699,7 +699,8 @@ int speech_background(unsigned *wake)
 			return 0;
 		}
 	}
-	/* Time for the speech thread (it only runs while Folio has the machine). */
+	/* Time for the speech thread (it only runs while Folio has the machine,
+	 * unless it's on another core under MWC). */
 	if (speaker_busy() || st == SP_LOADING) {
 		int ready = speaker_ready(), rate = speaker_rate();
 		unsigned now = now_cs();
@@ -723,9 +724,13 @@ int speech_background(unsigned *wake)
 			unsigned slice = (unsigned)(duty * PERIOD_CS + 0.5f), t0 = now;
 			if (slice < 1)
 				slice = 1;
-			do
-				pthread_yield();
-			while (speaker_busy() && now_cs() - t0 < slice);
+			/* On a core of its own (MWC) the voice needs no time from
+			 * here, unless it's behind all the same (then it may be on
+			 * this core after all, so it gets its slice as before). */
+			if (!speaker_parallel() || duty >= 1.0f)
+				do
+					pthread_yield();
+				while (speaker_busy() && now_cs() - t0 < slice);
 			sp.given += now_cs() - t0;
 			speaker_given += now_cs() - t0;
 			/* The next turn a period after this one started; if it ran

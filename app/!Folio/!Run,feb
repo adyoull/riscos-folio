@@ -10,8 +10,9 @@ RMEnsure SharedUnixLibrary 1.16 Error Folio needs SharedUnixLibrary 1.16 or late
 RMEnsure ARMEABISupport 0 IfThere System:Modules.ARMEABISupport Then RMLoad System:Modules.ARMEABISupport
 RMEnsure ARMEABISupport 0 Error Folio needs the ARMEABISupport module. Install it with PackMan.
 | PThreadTicker (from riscos-unixlib) runs UnixLib's thread switcher, which
-| gives Folio's page-drawing thread its time. A newer copy in !System wins.
-| With MWC loaded, the page-drawing thread runs on another core instead.
+| gives Folio's page-drawing and read-aloud threads their time. A newer copy in !System wins.
+| With MWC loaded, the page-drawing and read-aloud threads run on other
+| cores instead.
 | Folio doesn't need MWC. To keep it on this core:
 | Set Folio$MWC 0
 RMEnsure PThreadTicker 0.01 IfThere System:Modules.PThrTicker Then RMLoad System:Modules.PThrTicker

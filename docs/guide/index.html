@@ -54,7 +54,7 @@ a { color:#1f5fa8; }
 <h1>Folio User Guide</h1>
 <p>Reading, marking up and making PDFs and ebooks on RISC OS</p>
 <p>Start here if you've only ever opened a PDF to read it. If you know PDFs inside out, the Technical Stuff boxes and Chapter 21 are for you.</p>
-<span class="badge">Folio 0.0.1-test81</span>
+<span class="badge">Folio 0.0.1-test82</span>
 </div>
 </header>
 <main>
@@ -118,7 +118,7 @@ a { color:#1f5fa8; }
 <h4>Making and changing PDFs</h4>
 <p>You can turn, delete, move and add pages, lay a page from one file over the pages of another (your initials on every page, say), join PDFs, pictures and text files into one new PDF, and scan straight into a PDF from a network scanner. You can also take things out: some pages as a new PDF, pages as pictures, the text as a text file, or a page as a Draw file.</p>
 
-<div class="box tech"><b class="label">TECHNICAL STUFF</b>Folio draws pages in a background thread, so the desktop doesn't stop while a heavy page (a big scan, a detailed map) is drawn. It counts an ebook's pages in the background the first time it opens, and remembers them, so the book opens at once next time.<br><br>With MWC (multicore support) loaded, that background thread runs on another core of its own, so pages, thumbnails and text recognition don't slow the desktop at all. Folio doesn't need MWC: without it, everything runs on the one core as before. To keep Folio on one core anyway, type <code>*Set Folio$MWC 0</code> before starting it.</div>
+<div class="box tech"><b class="label">TECHNICAL STUFF</b>Folio draws pages in a background thread, so the desktop doesn't stop while a heavy page (a big scan, a detailed map) is drawn. It counts an ebook's pages in the background the first time it opens, and remembers them, so the book opens at once next time.<br><br>With MWC (multicore support) loaded, that background thread runs on another core of its own, leaving the first core to the desktop, and Read aloud's voice is made on another core too. Folio doesn't need MWC: without it, everything runs on the one core as before. To keep Folio on one core anyway, type <code>*Set Folio$MWC 0</code> before starting it.</div>
 
 <h3 class="chapter" id="ch2"><span>2</span> Installing and starting</h3>
 <h4>What you need</h4>

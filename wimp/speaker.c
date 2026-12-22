@@ -13,6 +13,7 @@
 #include "pv_espeak.h"
 #include "pv_math.h"
 #include <math.h>
+#include <sched.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static pthread_t thread;
 static int started, quitting, state = SP_OFF, busy, gen, rate = 48000, up_factor = 1;
 static volatile int stop_now;
+static int parallel;            /* the thread is on another core (MWC) */
 static char voice_path[256], espeak_dir[256], error[200];
 static sp_chunk *in_head, *in_tail;
 static sp_audio *out_head, *out_tail;
@@ -318,6 +320,7 @@ static void *main_loop(void *arg)
 
 int speaker_start(const char *vp, const char *ed)
 {
+	int want = 0;
 	pthread_attr_t attr;
 	int rc;
 	if (started)
@@ -330,12 +333,31 @@ int speaker_start(const char *vp, const char *ed)
 	/* eSpeak's clause translation has large local buffers. */
 	pthread_attr_setstacksize(&attr, 1024 * 1024);
 #ifdef FOLIO_MWC
-	/* Core 0 always, even if UnixLib$MWC asks for every thread on other
-	 * cores: it feeds the sound system. */
-	pthread_attr_setmwc_np(&attr, 0);
+	/* Another core if MWC is loaded, unless Folio$MWC is 0: the voice is
+	 * Folio's heaviest work, and this thread only makes sound (speech.c
+	 * feeds the sound system from the poll loop on core 0). */
+	{
+		const char *v = getenv("Folio$MWC");
+		want = 1;
+		if (v) {
+			v += strspn(v, " ");
+			if (*v == '0' && !v[1 + strspn(v + 1, " ")])
+				want = 0;
+		}
+		pthread_attr_setmwc_np(&attr, want);
+	}
 #endif
 	rc = pthread_create(&thread, &attr, main_loop, NULL);
 	pthread_attr_destroy(&attr);
+#ifdef FOLIO_MWC
+	if (!rc) {
+		pthread_setname_np(thread, "Folio speech");
+		/* On a worker core? (as worker.c: UnixLib opens the priority
+		 * range once the program has a thread there, MWC 1.17 on) */
+		parallel = want && sched_get_priority_max(SCHED_OTHER) > 0;
+	}
+#endif
+	(void)want;
 	if (rc) {
 		state = SP_FAILED;
 		busy = 0;
@@ -476,6 +498,12 @@ void speaker_stop(void)
 		speaker_free(a);
 		a = next;
 	}
+}
+
+/* The thread has a core of its own (MWC): it needn't be given time. */
+int speaker_parallel(void)
+{
+	return parallel;
 }
 
 int speaker_busy(void)

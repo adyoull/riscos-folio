@@ -57,5 +57,7 @@ void speaker_stop(void);
 /* The thread is working (worth giving it time). */
 int speaker_busy(void);
 void speaker_quit(void);
+/* 1 if the speech thread has a core of its own (MWC). */
+int speaker_parallel(void);
 
 #endif

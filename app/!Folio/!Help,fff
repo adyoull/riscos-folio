@@ -1,4 +1,4 @@
-Folio (test build 0.0.1-test81)
+Folio (test build 0.0.1-test82)
 ===============================
 
 A reader for PDF and ebook files (EPUB, FB2, MOBI, CBZ, XPS), built on
@@ -513,7 +513,9 @@ the desktop keeps going while a heavy page loads.
 Other cores (MWC)
   With MWC (multicore support) loaded, that thread runs on another core
   of its own: pages, thumbnails, covers and text recognition are worked
-  on there while the desktop goes on at full speed on the first core.
+  on there, leaving the first core to the desktop. Read aloud's voice is
+  made on another core too, so it no longer needs time from the first
+  core to keep up.
   Folio doesn't need MWC; without it, everything is done on the one core
   as before. To keep Folio on one core anyway, *Set Folio$MWC 0 before
   starting it. The log (below) says which it's doing.
