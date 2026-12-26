@@ -517,30 +517,141 @@ static void plain_cover(const shelf_book *b, int x0, int y0, int x1, int y1)
 	free(t);
 }
 
-/* A folder: a manila folder with a tab, standing where a cover would. */
-static void folder_shape(int x0, int y0, int x1, int y1, int up)
+/* ---- Folders ---------------------------------------------------------------- */
+
+static unsigned mix(unsigned a, unsigned b, int num, int den)
 {
-	unsigned back = up ? 0x7aa8c800u : 0x4f9ad600u, front = up ? 0x9cc4dc00u : 0x6fb6ec00u;
-	int tab_w = (x1 - x0) * 2 / 5;
-	fill(0x55555500u, x0 + 6, y0 - 6, x1 + 5, y1 - 7 - 28);          /* shadow */
-	fill(back, x0, y1 - 28, x0 + tab_w, y1);                           /* the tab */
-	fill(back, x0, y0, x1, y1 - 28);
-	fill(front, x0, y0, x1, y1 - 56);                                  /* the front flap */
+	unsigned r = 0;
+	int sh;
+	for (sh = 8; sh < 32; sh += 8) {
+		int ca = (int)((a >> sh) & 255), cb = (int)((b >> sh) & 255);
+		r |= (unsigned)(ca + (cb - ca) * num / den) << sh;
+	}
+	return r;
+}
+
+static void disc(unsigned c, int x, int y, int r)
+{
+	_swix(ColourTrans_SetGCOL, _IN(0) | _INR(3, 4), c, 0, 0);
+	_swix(OS_Plot, _INR(0, 2), 4, x, y);
+	_swix(OS_Plot, _INR(0, 2), 157, x + r, y);      /* circle fill, absolute */
+}
+
+static void triangle(unsigned c, int xa, int ya, int xb, int yb, int xc, int yc)
+{
+	_swix(ColourTrans_SetGCOL, _IN(0) | _INR(3, 4), c, 0, 0);
+	_swix(OS_Plot, _INR(0, 2), 4, xa, ya);
+	_swix(OS_Plot, _INR(0, 2), 4, xb, yb);
+	_swix(OS_Plot, _INR(0, 2), 85, xc, yc);
+}
+
+/* A rectangle with corners of radius r, shaded from top (at y1) to bottom. */
+static void rounded(unsigned top, unsigned bottom, int x0, int y0, int x1, int y1, int r)
+{
+	int bands = (y1 - y0 - 2 * r) / 8, i;
+	if (bands < 1)
+		bands = 1;
+	disc(top, x0 + r, y1 - r, r);
+	disc(top, x1 - r, y1 - r, r);
+	fill(top, x0 + r, y1 - r, x1 - r, y1);
+	disc(bottom, x0 + r, y0 + r, r);
+	disc(bottom, x1 - r, y0 + r, r);
+	fill(bottom, x0 + r, y0, x1 - r, y0 + r);
+	for (i = 0; i < bands; i++) {
+		int ya = y1 - r - (y1 - y0 - 2 * r) * i / bands;
+		int yb = y1 - r - (y1 - y0 - 2 * r) * (i + 1) / bands;
+		fill(mix(top, bottom, i, bands - 1 > 0 ? bands - 1 : 1), x0, yb, x1, ya);
+	}
+}
+
+/* Up to max books to show in folder id's icon: its own first, then those in
+ * the folders inside it. Returns how many. */
+static int folder_preview(int id, int *out, int max)
+{
+	int i, n = 0;
+	for (i = 0; i < S.n && n < max; i++)
+		if (S.books[i].topic == id)
+			out[n++] = i;
+	for (i = 0; i < S.n && n < max; i++)
+		if (S.books[i].topic && S.books[i].topic != id && shelf_topic_within(&S, S.books[i].topic, id))
+			out[n++] = i;
+	return n;
+}
+
+/* A book's cover at half size, its bottom left at x, y; a plain coloured
+ * binding if there's no cover yet. Returns the height drawn. */
+static int small_cover(int i, int x, int y)
+{
+	static const int half[4] = { 1, 1, 2, 2 };
+	shelf_book *b = &S.books[i];
+	int w = COVER_W / 2, h;
+	if (b->cover == C_NONE) {
+		b->cover_area = load_cover(b);
+		b->cover = b->cover_area ? C_HAVE : C_NEEDJOB;
+	}
+	if (b->cover == C_HAVE && b->cover_area) {
+		int *spr = b->cover_area + 4;
+		h = ((spr[5] + 1) << app.yeig) / 2;
+		fill(0x33333300u, x + 3, y - 3, x + w + 2, y + h - 4);           /* shadow */
+		_swix(OS_SpriteOp, _INR(0, 7), 52 + 512, b->cover_area, spr, x, y, 0, half, 0);
+	} else {
+		static const unsigned colours[] = {
+			0x6a3a1e00u, 0x2e5a8a00u, 0x3a6e2e00u, 0x24288a00u, 0x5a2a6a00u, 0x6a6a2a00u
+		};
+		h = w * 4 / 3;
+		fill(0x33333300u, x + 3, y - 3, x + w + 2, y + h - 4);
+		fill(colours[hash(b->path) % (sizeof colours / sizeof colours[0])], x, y, x + w - 1, y + h - 1);
+		fill(0xd8e8f000u, x + 8, y + h - 40, x + w - 9, y + h - 20);
+	}
+	return h;
+}
+
+/* A folder icon in the space a cover takes (COVER_W wide, from y0 up): the
+ * back with its tab, up to three of its books standing in it, and the front.
+ * Back (up) is grey, with an arrow on the front. */
+static void folder_icon(int x0, int y0, int topic, int up)
+{
+	unsigned back_top, back_bottom, front_top, front_bottom, edge, light;
+	int x1 = x0 + COVER_W - 1;
+	int back_y1 = y0 + 196, front_y1 = y0 + 128, tab_w = COVER_W * 2 / 5;
+	if (up) {
+		back_top = 0xa89c9000u; back_bottom = 0x8f837800u;
+		front_top = 0xe6e0da00u; front_bottom = 0xc2b9b000u;
+		edge = 0x7a6e6400u; light = 0xf8f6f400u;
+	} else {
+		/* The Filer's blue directories: #3c7fc8 behind, #8cc8f5 to #4f97e0 in front. */
+		back_top = 0xd8913f00u; back_bottom = 0xb8752e00u;
+		front_top = 0xf5c88c00u; front_bottom = 0xe0974f00u;
+		edge = 0x9a5a2400u; light = 0xffeed800u;
+	}
+	/* Shadow. */
+	rounded(0x6a6a6a00u, 0x6a6a6a00u, x0 + 6, y0 - 6, x1 + 6, back_y1 - 6, 10);
+	/* The back and its tab (with a sloping side). */
+	rounded(back_top, back_bottom, x0, y0, x1, back_y1, 10);
+	rounded(back_top, back_top, x0, back_y1 - 20, x0 + tab_w, back_y1 + 22, 8);
+	triangle(back_top, x0 + tab_w - 8, back_y1 + 22, x0 + tab_w - 8, back_y1 - 2, x0 + tab_w + 22, back_y1 - 2);
+	/* What's in it: up to three books, the first at the front. */
+	if (!up) {
+		int idx[3], n = folder_preview(topic, idx, 3), j;
+		for (j = n - 1; j >= 0; j--)
+			small_cover(idx[j], x0 + 40 + j * 26, y0 + 52 + j * 12);
+	}
+	/* The front, a little narrower at the top edge's ends. */
+	rounded(front_top, front_bottom, x0, y0, x1, front_y1, 10);
+	fill(light, x0 + 10, front_y1 - 4, x1 - 10, front_y1 - 1);        /* its top edge, catching the light */
+	fill(edge, x0 + 10, y0, x1 - 10, y0 + 2);
 	if (up) {
 		/* An arrow pointing up: back out of this folder. */
-		int cx = (x0 + x1) / 2, cy = (y0 + y1 - 56) / 2;
-		_swix(ColourTrans_SetGCOL, _IN(0) | _INR(3, 4), 0xffffff00u, 0, 0);
-		_swix(OS_Plot, _INR(0, 2), 4, cx - 40, cy);
-		_swix(OS_Plot, _INR(0, 2), 4, cx + 40, cy);
-		_swix(OS_Plot, _INR(0, 2), 85, cx, cy + 48);                    /* triangle */
-		fill(0xffffff00u, cx - 14, cy - 48, cx + 14, cy);
+		int cx = (x0 + x1) / 2, cy = y0 + 34;
+		triangle(0x7a6b5d00u, cx - 36, cy + 34, cx + 36, cy + 34, cx, cy + 76);
+		fill(0x7a6b5d00u, cx - 12, cy, cx + 12, cy + 34);
 	}
 }
 
 /* Back (kind V_UP) or a folder (V_TOPIC, topic index t) in cell k. */
 static void draw_folder(int k, int kind, int t, int ox, int oy)
 {
-	int x0, y1, cx0, cy0, cy1;
+	int x0, y1, cx0, cy0;
 	unsigned bg = 0xdddddd00u;
 	char line[160], *s;
 	cell_box(k, &x0, &y1);
@@ -552,8 +663,7 @@ static void draw_folder(int k, int kind, int t, int ox, int oy)
 	}
 	cx0 = x0 + (CELL_W - COVER_W) / 2;
 	cy0 = y1 - 16 - COVER_MAXH;
-	cy1 = cy0 + COVER_W;          /* a little lower than a cover */
-	folder_shape(cx0, cy0, cx0 + COVER_W - 1, cy1, kind == V_UP);
+	folder_icon(cx0, cy0, kind == V_TOPIC ? S.topics[t].id : 0, kind == V_UP);
 	if (kind == V_UP) {
 		int pi = shelf_topic_index(&S, B.topic);
 		int parent = pi >= 0 ? S.topics[pi].parent : 0;
@@ -567,15 +677,20 @@ static void draw_folder(int k, int kind, int t, int ox, int oy)
 			snprintf(line, sizeof line, "to the bookshelf");
 		}
 	} else {
-		int n = shelf_topic_books(&S, S.topics[t].id);
+		int n = shelf_topic_books(&S, S.topics[t].id), f = 0, j;
+		for (j = 0; j < S.ntopics; j++)
+			if (S.topics[j].parent == S.topics[t].id)
+				f++;
 		s = app_desktop_text(S.topics[t].name);
 		fit(s ? s : "", CELL_W - 24, line, sizeof line);
 		free(s);
 		text(line, x0 + (CELL_W - text_width(line)) / 2, cy0 - 52, k == B.sel ? 0xffffff00u : 0x00000000u, bg);
-		if (n == 1)
-			snprintf(line, sizeof line, "1 book");
+		if (f)
+			snprintf(line, sizeof line, "%d book%s, %d folder%s", n, n == 1 ? "" : "s", f, f == 1 ? "" : "s");
+		else if (n == 0)
+			snprintf(line, sizeof line, "Empty");
 		else
-			snprintf(line, sizeof line, "%d books", n);
+			snprintf(line, sizeof line, "%d book%s", n, n == 1 ? "" : "s");
 	}
 	{
 		char cut[160];
@@ -914,6 +1029,53 @@ static void scan_step(void)
 
 /* ---- Covers -------------------------------------------------------------- */
 
+/* Asks the worker for book k's cover: 1 if it took the job. */
+static int submit_one(int k)
+{
+	shelf_book *b = &S.books[k];
+	render_job j;
+	int px_w = COVER_W >> app.xeig, px_h = COVER_MAXH >> app.xeig;
+	size_t img = (size_t)px_w * 4 * px_h, bytes = 16 + 44 + img;
+	int dpi = 180 >> app.xeig, *area = malloc(bytes), *spr;
+	if (!area)
+		return 0;
+	area[0] = (int)bytes;
+	area[1] = 1;
+	area[2] = 16;
+	area[3] = (int)bytes;
+	spr = area + 4;
+	spr[0] = (int)(44 + img);
+	memset(spr + 1, 0, 12);
+	strcpy((char *)(spr + 1), "cover");
+	spr[4] = px_w - 1;
+	spr[5] = px_h - 1;
+	spr[6] = 0;
+	spr[7] = 31;
+	spr[8] = 44;
+	spr[9] = 44;
+	spr[10] = (6 << 27) | (dpi << 14) | (dpi << 1) | 1;
+	memset(&j, 0, sizeof j);
+	j.kind = JOB_COVER;
+	j.owner = (void *)&owner_tag;
+	j.fc = app.fc;
+	j.px_w = px_w;
+	j.px_h = px_h;
+	j.area = area;
+	j.bytes = bytes;
+	snprintf(j.path, sizeof j.path, "%s", b->path);
+	if (worker_submit(&j)) {
+		free(area);
+		return 0;
+	}
+	b->cover = C_LOADING;
+	return 1;
+}
+
+static int wants_job(int k)
+{
+	return S.books[k].cover == C_NEEDJOB && !S.books[k].missing;
+}
+
 static int submit_cover(void)
 {
 	int i, st[9], first = 0;
@@ -924,51 +1086,18 @@ static int submit_cover(void)
 	_swix(Wimp_GetWindowState, _IN(1), st);
 	first = ((-st[6]) / CELL_H) * B.cols;
 	for (i = 0; i < B.nv; i++) {
-		int v = (first + i) % B.nv, k;
-		shelf_book *b;
-		if (B.v[v].kind != V_BOOK)
-			continue;
-		k = B.v[v].i;
-		b = &S.books[k];
-		if (b->cover == C_NEEDJOB && !b->missing) {
-			render_job j;
-			int px_w = COVER_W >> app.xeig, px_h = COVER_MAXH >> app.xeig;
-			size_t img = (size_t)px_w * 4 * px_h, bytes = 16 + 44 + img;
-			int dpi = 180 >> app.xeig, *area = malloc(bytes), *spr;
-			if (!area)
-				return 0;
-			area[0] = (int)bytes;
-			area[1] = 1;
-			area[2] = 16;
-			area[3] = (int)bytes;
-			spr = area + 4;
-			spr[0] = (int)(44 + img);
-			memset(spr + 1, 0, 12);
-			strcpy((char *)(spr + 1), "cover");
-			spr[4] = px_w - 1;
-			spr[5] = px_h - 1;
-			spr[6] = 0;
-			spr[7] = 31;
-			spr[8] = 44;
-			spr[9] = 44;
-			spr[10] = (6 << 27) | (dpi << 14) | (dpi << 1) | 1;
-			memset(&j, 0, sizeof j);
-			j.kind = JOB_COVER;
-			j.owner = (void *)&owner_tag;
-			j.fc = app.fc;
-			j.px_w = px_w;
-			j.px_h = px_h;
-			j.area = area;
-			j.bytes = bytes;
-			snprintf(j.path, sizeof j.path, "%s", b->path);
-			if (worker_submit(&j)) {
-				free(area);
-				return 0;
-			}
-			b->cover = C_LOADING;
-			return 1;
-		}
+		int v = (first + i) % B.nv;
+		if (B.v[v].kind == V_BOOK && wants_job(B.v[v].i))
+			return submit_one(B.v[v].i);
 	}
+	/* Then the books shown in the folders' icons. */
+	for (i = 0; i < B.nv; i++)
+		if (B.v[i].kind == V_TOPIC) {
+			int idx[3], n = folder_preview(S.topics[B.v[i].i].id, idx, 3), j;
+			for (j = 0; j < n; j++)
+				if (wants_job(idx[j]))
+					return submit_one(idx[j]);
+		}
 	return 0;
 }
 
@@ -1006,7 +1135,10 @@ void bookshelf_take(render_job *r)
 	if (r->author[0])
 		snprintf(S.books[i].author, sizeof S.books[i].author, "%s", r->author);
 	B.dirty = 1;
-	redraw_cell(view_of_book(i));
+	if (view_of_book(i) >= 0)
+		redraw_cell(view_of_book(i));
+	else
+		redraw_all();         /* shown in a folder's icon, perhaps */
 }
 
 int bookshelf_owns_job(const render_job *r)
@@ -1030,12 +1162,18 @@ int bookshelf_background(void)
 	}
 	if (submit_cover())
 		busy = 1;
-	for (i = 0; i < B.nv && B.open; i++)
-		if (B.v[i].kind == V_BOOK && (S.books[B.v[i].i].cover == C_NEEDJOB ||
-				S.books[B.v[i].i].cover == C_LOADING)) {
-			busy = 1;
-			break;
+	for (i = 0; i < B.nv && B.open && !busy; i++) {
+		if (B.v[i].kind == V_BOOK) {
+			int c = S.books[B.v[i].i].cover;
+			busy = c == C_NEEDJOB || c == C_LOADING;
+		} else if (B.v[i].kind == V_TOPIC) {
+			int idx[3], n = folder_preview(S.topics[B.v[i].i].id, idx, 3), j;
+			for (j = 0; j < n; j++)
+				if ((S.books[idx[j]].cover == C_NEEDJOB && !S.books[idx[j]].missing) ||
+						S.books[idx[j]].cover == C_LOADING)
+					busy = 1;
 		}
+	}
 	return busy;
 }
 

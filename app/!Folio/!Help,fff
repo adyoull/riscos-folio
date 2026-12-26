@@ -1,4 +1,4 @@
-Folio (test build 0.0.1-test83)
+Folio (test build 0.0.1-test84)
 ===============================
 
 A reader for PDF and ebook files (EPUB, FB2, MOBI, CBZ, XPS), built on
@@ -19,7 +19,7 @@ The bookshelf
   drop one).
   Folders on the bookshelf arrange books by topic. Choose New folder...
   from the bookshelf's menu and give it a name; folders come before the
-  books. Drag a book (or a folder) onto a folder to put it in. Double-
+  books, each showing the covers of up to three of the books in it. Drag a book (or a folder) onto a folder to put it in. Double-
   click a folder to go in; Back, its first cell (or Backspace), comes out
   again, and a book dragged onto Back moves up a level. Files dragged from
   the Filer onto a folder go into it; dropped elsewhere, into the folder
