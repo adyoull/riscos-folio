@@ -12,7 +12,12 @@
  *    the book itself), then kept as sprite files in
  *    <Choices$Write>.Folio.Covers, so the shelf opens at once.
  *  - The shelf is kept in <Choices$Write>.Folio.Shelf (shelfdata.c).
- *  - Removing a book only takes it off the shelf; files are never touched. */
+ *  - Removing a book only takes it off the shelf; files are never touched.
+ *  - Folders on the shelf arrange books by topic (shelfdata.c's topics):
+ *    shown before the books, double-click to go in, "Back" (the first cell
+ *    inside a folder, or Backspace) to come out. Drag a book or folder onto
+ *    a folder (or Back) to move it; files dropped on a folder go into it.
+ *    Deleting a folder moves what was in it up a level. */
 #include "app.h"
 #include "worker.h"
 #include "shelfdata.h"
@@ -36,15 +41,26 @@ enum { C_NONE, C_HAVE, C_LOADING, C_FAILED, C_NEEDJOB };
 
 enum {
 	SH_OPEN = 0, SH_REMOVE, SH_FILER, SH_RECENT, SH_TITLE, SH_AUTHOR, SH_FOLDERS, SH_REFRESH,
-	SH_MISSING
+	SH_MISSING, SH_NEWTOPIC, SH_RENAME, SH_DELTOPIC
 };
+
+/* What the window shows, in order: Back (inside a folder), the folders in
+ * the current one, then its books. */
+enum { V_UP, V_TOPIC, V_BOOK };
+typedef struct { int kind, i; } view_item;   /* i: topic or book index */
 
 static shelf S;
 static struct {
 	int wimp, folders_wimp;
 	ObjectId menu;
 	int open, folders_open;
-	int sel;                  /* selected book, or -1 */
+	int sel;                  /* selected item (view index), or -1 */
+	int topic;                /* the folder shown (0 = the top) */
+	view_item *v;
+	int nv, vcap;
+	int dragging;             /* moving an item: its view index + 1 */
+	ObjectId name_box;
+	int naming;               /* the folder being renamed, or 0 for a new one */
 	int cols;
 	char title[64], ftitle[64];
 	int dirty;
@@ -154,9 +170,79 @@ static void check_missing(void)
 
 /* ---- Layout -------------------------------------------------------------- */
 
+/* ---- The view ------------------------------------------------------------ */
+
+static void view_add(int kind, int i)
+{
+	if (B.nv == B.vcap) {
+		int cap = B.vcap ? B.vcap * 2 : 64;
+		view_item *nv = realloc(B.v, (size_t)cap * sizeof *nv);
+		if (!nv)
+			return;
+		B.v = nv;
+		B.vcap = cap;
+	}
+	B.v[B.nv].kind = kind;
+	B.v[B.nv].i = i;
+	B.nv++;
+}
+
+/* The window's title: "Bookshelf", or "Bookshelf: History > Wars". */
+static void set_title(void)
+{
+	char path[200], *t;
+	if (B.topic) {
+		shelf_topic_path(&S, B.topic, path, sizeof path);
+		t = app_desktop_text(path);
+		snprintf(B.title, sizeof B.title, "Bookshelf: %s", t ? t : "");
+		free(t);
+	} else {
+		snprintf(B.title, sizeof B.title, "Bookshelf");
+	}
+	if (B.open)
+		_swix(Wimp_ForceRedraw, _INR(0, 2), B.wimp, 0x4b534154 /* "TASK" */, 3);
+}
+
+static void view_build(void)
+{
+	int i;
+	if (B.topic && shelf_topic_index(&S, B.topic) < 0)
+		B.topic = 0;          /* its folder was deleted */
+	B.nv = 0;
+	if (B.topic)
+		view_add(V_UP, 0);
+	for (i = 0; i < S.ntopics; i++)
+		if (S.topics[i].parent == B.topic)
+			view_add(V_TOPIC, i);
+	for (i = 0; i < S.n; i++)
+		if (S.books[i].topic == B.topic)
+			view_add(V_BOOK, i);
+	set_title();
+}
+
+/* The view index showing book i, or -1. */
+static int view_of_book(int i)
+{
+	int k;
+	for (k = 0; k < B.nv; k++)
+		if (B.v[k].kind == V_BOOK && B.v[k].i == i)
+			return k;
+	return -1;
+}
+
+static int sel_book(void)
+{
+	return B.sel >= 0 && B.sel < B.nv && B.v[B.sel].kind == V_BOOK ? B.v[B.sel].i : -1;
+}
+
+static int sel_topic(void)
+{
+	return B.sel >= 0 && B.sel < B.nv && B.v[B.sel].kind == V_TOPIC ? S.topics[B.v[B.sel].i].id : 0;
+}
+
 static int rows(void)
 {
-	return S.n ? (S.n + B.cols - 1) / B.cols : 1;
+	return B.nv ? (B.nv + B.cols - 1) / B.cols : 1;
 }
 
 static void set_extent(int vis_h)
@@ -186,19 +272,29 @@ static void cell_box(int i, int *x0, int *y1)
 static void redraw_cell(int i)
 {
 	int x0, y1;
-	if (!B.open || i < 0 || i >= S.n)
+	if (!B.open || i < 0 || i >= B.nv)
 		return;
 	cell_box(i, &x0, &y1);
 	_swix(Wimp_ForceRedraw, _INR(0, 4), B.wimp, x0, y1 - CELL_H, x0 + CELL_W, y1);
 }
 
+/* After the books or folders changed: sort, rebuild the view, keep the
+ * selection (by path or folder id). */
 static void resort(void)
 {
 	char sel_path[256] = "";
-	if (B.sel >= 0 && B.sel < S.n)
-		snprintf(sel_path, sizeof sel_path, "%s", S.books[B.sel].path);
+	int sel_id = sel_topic(), k, b = sel_book();
+	if (b >= 0)
+		snprintf(sel_path, sizeof sel_path, "%s", S.books[b].path);
 	shelf_sort(&S, S.sort);
-	B.sel = sel_path[0] ? shelf_find(&S, sel_path) : -1;
+	view_build();
+	B.sel = -1;
+	if (sel_path[0])
+		B.sel = view_of_book(shelf_find(&S, sel_path));
+	else if (sel_id)
+		for (k = 0; k < B.nv; k++)
+			if (B.v[k].kind == V_TOPIC && S.topics[B.v[k].i].id == sel_id)
+				B.sel = k;
 	if (B.open) {
 		int st[9];
 		st[0] = B.wimp;
@@ -238,7 +334,7 @@ static int create_window(const char *title_text, char *title, int titlesize, int
 
 typedef struct {
 	tbx_menu m;
-	tbx_menu_entry e[10];
+	tbx_menu_entry e[14];
 } menu_block;
 
 static void entry(menu_block *b, int i, int comp, const char *text, int flags, int ev, const char *help)
@@ -264,22 +360,27 @@ static void create_objects(void)
 	entry(&m, 1, SH_REMOVE, "Remove from bookshelf Delete", 0, EV_SH_REMOVE,
 		"Click to take the selected book off the bookshelf. The file isn't touched.");
 	entry(&m, 2, SH_FILER, "Show in Filer", MENU_DOTTED, EV_SH_FILER, "Click to open the directory the book is in.");
-	entry(&m, 3, SH_RECENT, "Sort by recent", 0, EV_SH_RECENT, "Click to show the books read most recently first.");
-	entry(&m, 4, SH_TITLE, "Sort by title", 0, EV_SH_TITLE, "Click to show the books in order of title.");
-	entry(&m, 5, SH_AUTHOR, "Sort by author", MENU_DOTTED, EV_SH_AUTHOR, "Click to show the books in order of author.");
-	entry(&m, 6, SH_FOLDERS, "Watched folders...", 0, EV_SH_FOLDERS,
+	entry(&m, 3, SH_NEWTOPIC, "New folder...", 0, EV_SH_NEWTOPIC,
+		"Click to make a folder on the bookshelf, to arrange books by topic. Drag books onto it to put them in it.");
+	entry(&m, 4, SH_RENAME, "Rename folder...", 0, EV_SH_RENAME, "Click to give the selected folder a new name.");
+	entry(&m, 5, SH_DELTOPIC, "Delete folder", MENU_DOTTED, EV_SH_DELTOPIC,
+		"Click to take the selected folder off the bookshelf. What's in it moves up a level; no books are removed.");
+	entry(&m, 6, SH_RECENT, "Sort by recent", 0, EV_SH_RECENT, "Click to show the books read most recently first.");
+	entry(&m, 7, SH_TITLE, "Sort by title", 0, EV_SH_TITLE, "Click to show the books in order of title.");
+	entry(&m, 8, SH_AUTHOR, "Sort by author", MENU_DOTTED, EV_SH_AUTHOR, "Click to show the books in order of author.");
+	entry(&m, 9, SH_FOLDERS, "Watched folders...", 0, EV_SH_FOLDERS,
 		"Click to see the directories Folio looks in for new documents.");
-	entry(&m, 7, SH_REFRESH, "Refresh", 0, EV_SH_REFRESH,
+	entry(&m, 10, SH_REFRESH, "Refresh", 0, EV_SH_REFRESH,
 		"Click to look in the watched folders for new documents, and check the books are still there.");
-	entry(&m, 8, SH_MISSING, "Remove missing books", 0, EV_SH_MISSING,
+	entry(&m, 11, SH_MISSING, "Remove missing books", 0, EV_SH_MISSING,
 		"Click to take books whose files can't be found off the bookshelf.");
 	m.m.flags = 0;
 	m.m.title = "Bookshelf";
 	m.m.max_title = 10;
 	m.m.show_event = -1;
 	m.m.hide_event = -1;
-	m.m.num_entries = 9;
-	if (tbx_create(Class_Menu, 102, 0, &m, (int)(sizeof m.m + 9 * sizeof m.e[0]), &B.menu))
+	m.m.num_entries = 12;
+	if (tbx_create(Class_Menu, 102, 0, &m, (int)(sizeof m.m + 12 * sizeof m.e[0]), &B.menu))
 		B.menu = 0;
 }
 
@@ -416,16 +517,84 @@ static void plain_cover(const shelf_book *b, int x0, int y0, int x1, int y1)
 	free(t);
 }
 
-static void draw_book(int i, int ox, int oy)
+/* A folder: a manila folder with a tab, standing where a cover would. */
+static void folder_shape(int x0, int y0, int x1, int y1, int up)
+{
+	unsigned back = up ? 0x7aa8c800u : 0x4f9ad600u, front = up ? 0x9cc4dc00u : 0x6fb6ec00u;
+	int tab_w = (x1 - x0) * 2 / 5;
+	fill(0x55555500u, x0 + 6, y0 - 6, x1 + 5, y1 - 7 - 28);          /* shadow */
+	fill(back, x0, y1 - 28, x0 + tab_w, y1);                           /* the tab */
+	fill(back, x0, y0, x1, y1 - 28);
+	fill(front, x0, y0, x1, y1 - 56);                                  /* the front flap */
+	if (up) {
+		/* An arrow pointing up: back out of this folder. */
+		int cx = (x0 + x1) / 2, cy = (y0 + y1 - 56) / 2;
+		_swix(ColourTrans_SetGCOL, _IN(0) | _INR(3, 4), 0xffffff00u, 0, 0);
+		_swix(OS_Plot, _INR(0, 2), 4, cx - 40, cy);
+		_swix(OS_Plot, _INR(0, 2), 4, cx + 40, cy);
+		_swix(OS_Plot, _INR(0, 2), 85, cx, cy + 48);                    /* triangle */
+		fill(0xffffff00u, cx - 14, cy - 48, cx + 14, cy);
+	}
+}
+
+/* Back (kind V_UP) or a folder (V_TOPIC, topic index t) in cell k. */
+static void draw_folder(int k, int kind, int t, int ox, int oy)
+{
+	int x0, y1, cx0, cy0, cy1;
+	unsigned bg = 0xdddddd00u;
+	char line[160], *s;
+	cell_box(k, &x0, &y1);
+	x0 += ox;
+	y1 += oy;
+	if (k == B.sel) {
+		bg = 0xc0601000u;
+		fill(bg, x0 + 4, y1 - CELL_H + 8, x0 + CELL_W - 4, y1 - 4);
+	}
+	cx0 = x0 + (CELL_W - COVER_W) / 2;
+	cy0 = y1 - 16 - COVER_MAXH;
+	cy1 = cy0 + COVER_W;          /* a little lower than a cover */
+	folder_shape(cx0, cy0, cx0 + COVER_W - 1, cy1, kind == V_UP);
+	if (kind == V_UP) {
+		int pi = shelf_topic_index(&S, B.topic);
+		int parent = pi >= 0 ? S.topics[pi].parent : 0;
+		snprintf(line, sizeof line, "Back");
+		text(line, x0 + (CELL_W - text_width(line)) / 2, cy0 - 52, k == B.sel ? 0xffffff00u : 0x00000000u, bg);
+		if (parent) {
+			s = app_desktop_text(S.topics[shelf_topic_index(&S, parent)].name);
+			snprintf(line, sizeof line, "to %s", s ? s : "");
+			free(s);
+		} else {
+			snprintf(line, sizeof line, "to the bookshelf");
+		}
+	} else {
+		int n = shelf_topic_books(&S, S.topics[t].id);
+		s = app_desktop_text(S.topics[t].name);
+		fit(s ? s : "", CELL_W - 24, line, sizeof line);
+		free(s);
+		text(line, x0 + (CELL_W - text_width(line)) / 2, cy0 - 52, k == B.sel ? 0xffffff00u : 0x00000000u, bg);
+		if (n == 1)
+			snprintf(line, sizeof line, "1 book");
+		else
+			snprintf(line, sizeof line, "%d books", n);
+	}
+	{
+		char cut[160];
+		fit(line, CELL_W - 24, cut, sizeof cut);
+		text(cut, x0 + (CELL_W - text_width(cut)) / 2, cy0 - 92, k == B.sel ? 0xe0e0e000u : 0x55555500u, bg);
+	}
+}
+
+/* Book i in cell k. */
+static void draw_book(int i, int k, int ox, int oy)
 {
 	shelf_book *b = &S.books[i];
 	int x0, y1, cx0, cy0, cy1, ch;
 	unsigned bg = 0xdddddd00u;
 	char line[160], *t;
-	cell_box(i, &x0, &y1);
+	cell_box(k, &x0, &y1);
 	x0 += ox;
 	y1 += oy;
-	if (i == B.sel) {
+	if (k == B.sel) {
 		bg = 0xc0601000u;    /* selected: a blue band (BBGGRR00 of #1060c0) */
 		fill(bg, x0 + 4, y1 - CELL_H + 8, x0 + CELL_W - 4, y1 - 4);
 	}
@@ -464,7 +633,7 @@ static void draw_book(int i, int ox, int oy)
 	fit(t ? t : "", CELL_W - 24, line, sizeof line);
 	free(t);
 	text(line, x0 + (CELL_W - text_width(line)) / 2, cy0 - 52,
-		i == B.sel ? 0xffffff00u : 0x00000000u, bg);
+		k == B.sel ? 0xffffff00u : 0x00000000u, bg);
 	if (b->missing) {
 		snprintf(line, sizeof line, "Can't be found");
 	} else {
@@ -473,7 +642,7 @@ static void draw_book(int i, int ox, int oy)
 		free(t);
 	}
 	text(line, x0 + (CELL_W - text_width(line)) / 2, cy0 - 92,
-		i == B.sel ? 0xe0e0e000u : (b->missing ? 0x0000b000u : 0x55555500u), bg);
+		k == B.sel ? 0xe0e0e000u : (b->missing ? 0x0000b000u : 0x55555500u), bg);
 }
 
 /* The cover for book i: from its file if there is one, else ask for it. */
@@ -495,19 +664,28 @@ static void redraw_shelf(int *b)
 		int top = oy - b[10], bottom = oy - b[8];
 		int r0 = (top - PAD) / CELL_H, r1 = (bottom - PAD) / CELL_H, r, c;
 		if (r0 < 0) r0 = 0;
-		if (S.n == 0) {
+		if (B.nv == 0) {
 			text("Drag PDFs and ebooks here to put them on the bookshelf.", ox + PAD, oy - PAD - 30,
 				0x00000000u, 0xdddddd00u);
 			text("Drag a directory here to have Folio look in it for new ones.", ox + PAD, oy - PAD - 74,
 				0x00000000u, 0xdddddd00u);
+		} else if (B.topic && B.nv == 1) {
+			text("This folder is empty. Drag books onto it from the bookshelf, or files", ox + PAD,
+				oy - PAD - CELL_H - 30, 0x00000000u, 0xdddddd00u);
+			text("from the Filer into this window.", ox + PAD, oy - PAD - CELL_H - 74,
+				0x00000000u, 0xdddddd00u);
 		}
 		for (r = r0; r <= r1; r++)
 			for (c = 0; c < B.cols; c++) {
-				int i = r * B.cols + c;
-				if (i >= S.n)
+				int k = r * B.cols + c;
+				if (k >= B.nv)
 					break;
-				want_cover(i);
-				draw_book(i, ox, oy);
+				if (B.v[k].kind == V_BOOK) {
+					want_cover(B.v[k].i);
+					draw_book(B.v[k].i, k, ox, oy);
+				} else {
+					draw_folder(k, B.v[k].kind, B.v[k].i, ox, oy);
+				}
 			}
 		_swix(Wimp_GetRectangle, _IN(1) | _OUT(0), b, &more);
 	}
@@ -547,7 +725,7 @@ void bookshelf_redraw(int *b)
 
 /* ---- Actions ------------------------------------------------------------- */
 
-static void select_book(int i)
+static void select_item(int i)
 {
 	int old = B.sel;
 	if (i == old)
@@ -557,6 +735,34 @@ static void select_book(int i)
 	redraw_cell(i);
 }
 
+static void enter_topic(int id)
+{
+	B.topic = id;
+	B.sel = -1;
+	resort();
+	if (B.open) {
+		int st[9];
+		st[0] = B.wimp;
+		_swix(Wimp_GetWindowState, _IN(1), st);
+		st[6] = 0;                    /* back to the top of the window */
+		_swix(Wimp_OpenWindow, _IN(1), st);
+	}
+	redraw_all();
+}
+
+static void go_up(void)
+{
+	int i = shelf_topic_index(&S, B.topic);
+	int was = B.topic, k;
+	if (!B.topic)
+		return;
+	enter_topic(i >= 0 ? S.topics[i].parent : 0);
+	/* With the folder we came out of selected. */
+	for (k = 0; k < B.nv; k++)
+		if (B.v[k].kind == V_TOPIC && S.topics[B.v[k].i].id == was)
+			select_item(k);
+}
+
 static void open_book(int i)
 {
 	if (i < 0 || i >= S.n)
@@ -564,12 +770,24 @@ static void open_book(int i)
 	if (!exists(S.books[i].path)) {
 		char msg[340];
 		S.books[i].missing = 1;
-		redraw_cell(i);
+		redraw_cell(view_of_book(i));
 		snprintf(msg, sizeof msg, "Folio can't find '%s'.", S.books[i].path);
 		tbx_report(msg);
 		return;
 	}
 	docwin_open(S.books[i].path);
+}
+
+/* Return or a double-click on view item k. */
+static void open_item(int k)
+{
+	if (k < 0 || k >= B.nv)
+		return;
+	switch (B.v[k].kind) {
+	case V_UP: go_up(); break;
+	case V_TOPIC: enter_topic(S.topics[B.v[k].i].id); break;
+	case V_BOOK: open_book(B.v[k].i); break;
+	}
 }
 
 static void remove_book(int i)
@@ -592,6 +810,19 @@ static int add_book(const char *path)
 		return 1;
 	}
 	return 0;
+}
+
+/* A file dropped into the window: onto the shelf, in folder topic. A book
+ * that's already on the shelf moves there. 1 if anything changed. */
+static int add_book_to(const char *path, int topic)
+{
+	int changed = add_book(path), i = shelf_find(&S, path);
+	if (i >= 0 && S.books[i].topic != topic) {
+		S.books[i].topic = topic;
+		B.dirty = 1;
+		changed = 1;
+	}
+	return changed;
 }
 
 /* ---- Scanning the watched folders ---------------------------------------- */
@@ -692,9 +923,13 @@ static int submit_cover(void)
 	st[0] = B.wimp;
 	_swix(Wimp_GetWindowState, _IN(1), st);
 	first = ((-st[6]) / CELL_H) * B.cols;
-	for (i = 0; i < S.n; i++) {
-		int k = (first + i) % S.n;
-		shelf_book *b = &S.books[k];
+	for (i = 0; i < B.nv; i++) {
+		int v = (first + i) % B.nv, k;
+		shelf_book *b;
+		if (B.v[v].kind != V_BOOK)
+			continue;
+		k = B.v[v].i;
+		b = &S.books[k];
 		if (b->cover == C_NEEDJOB && !b->missing) {
 			render_job j;
 			int px_w = COVER_W >> app.xeig, px_h = COVER_MAXH >> app.xeig;
@@ -771,7 +1006,7 @@ void bookshelf_take(render_job *r)
 	if (r->author[0])
 		snprintf(S.books[i].author, sizeof S.books[i].author, "%s", r->author);
 	B.dirty = 1;
-	redraw_cell(i);
+	redraw_cell(view_of_book(i));
 }
 
 int bookshelf_owns_job(const render_job *r)
@@ -795,8 +1030,9 @@ int bookshelf_background(void)
 	}
 	if (submit_cover())
 		busy = 1;
-	for (i = 0; i < S.n && B.open; i++)
-		if (S.books[i].cover == C_NEEDJOB || S.books[i].cover == C_LOADING) {
+	for (i = 0; i < B.nv && B.open; i++)
+		if (B.v[i].kind == V_BOOK && (S.books[B.v[i].i].cover == C_NEEDJOB ||
+				S.books[B.v[i].i].cover == C_LOADING)) {
 			busy = 1;
 			break;
 		}
@@ -805,7 +1041,7 @@ int bookshelf_background(void)
 
 /* ---- Events -------------------------------------------------------------- */
 
-static int book_at(int sx, int sy)
+static int item_at(int sx, int sy)
 {
 	int st[9], wx, wy, c, r, i;
 	st[0] = B.wimp;
@@ -819,23 +1055,270 @@ static int book_at(int sx, int sy)
 	if (c >= B.cols)
 		return -1;
 	i = r * B.cols + c;
-	return i < S.n ? i : -1;
+	return i < B.nv ? i : -1;
 }
 
 static void show_menu(int x, int y)
 {
-	int pos[2], has = B.sel >= 0;
+	int pos[2], book = sel_book() >= 0, topic = sel_topic() != 0;
 	if (!B.menu)
 		return;
-	menu_set_fade(B.menu, SH_OPEN, !has);
-	menu_set_fade(B.menu, SH_REMOVE, !has);
-	menu_set_fade(B.menu, SH_FILER, !has);
+	menu_set_fade(B.menu, SH_OPEN, B.sel < 0);
+	menu_set_fade(B.menu, SH_REMOVE, !book);
+	menu_set_fade(B.menu, SH_FILER, !book);
+	menu_set_fade(B.menu, SH_RENAME, !topic);
+	menu_set_fade(B.menu, SH_DELTOPIC, !topic);
 	menu_set_tick(B.menu, SH_RECENT, S.sort == SHELF_SORT_RECENT);
 	menu_set_tick(B.menu, SH_TITLE, S.sort == SHELF_SORT_TITLE);
 	menu_set_tick(B.menu, SH_AUTHOR, S.sort == SHELF_SORT_AUTHOR);
 	pos[0] = x - 64;
 	pos[1] = y;
 	tbx_show(B.menu, 0, 2, pos, 0, -1);
+}
+
+/* ---- Moving books and folders by dragging --------------------------------- */
+
+static void start_drag(int k)
+{
+	int st[9], d[10], x0, y1;
+	if (k < 0 || k >= B.nv || B.v[k].kind == V_UP)
+		return;
+	select_item(k);
+	st[0] = B.wimp;
+	_swix(Wimp_GetWindowState, _IN(1), st);
+	cell_box(k, &x0, &y1);
+	x0 += st[1] - st[5];
+	y1 += st[4] - st[6];
+	d[0] = B.wimp;
+	d[1] = 5;                         /* a dragged box, its size fixed */
+	d[2] = x0 + 8;
+	d[3] = y1 - CELL_H + 8;
+	d[4] = x0 + CELL_W - 8;
+	d[5] = y1 - 8;
+	d[6] = -0x10000;
+	d[7] = -0x10000;
+	d[8] = 0x10000;
+	d[9] = 0x10000;
+	B.dragging = k + 1;
+	_swix(Wimp_DragBox, _IN(1), d);
+}
+
+/* The folder (topic id) a drop at screen x, y is for: the folder or Back
+ * under it, else the one shown. -1 if it's over the item being moved. */
+static int drop_target(int x, int y, int moving)
+{
+	int k = item_at(x, y);
+	if (k < 0)
+		return B.topic;
+	if (k == moving)
+		return -1;
+	if (B.v[k].kind == V_UP) {
+		int i = shelf_topic_index(&S, B.topic);
+		return i >= 0 ? S.topics[i].parent : 0;
+	}
+	if (B.v[k].kind == V_TOPIC)
+		return S.topics[B.v[k].i].id;
+	return B.topic;
+}
+
+/* Wimp_EUserDrag: let go. 1 if it was the bookshelf's drag. */
+int bookshelf_drag_done(const int *box)
+{
+	int ptr[5], k = B.dragging - 1, to;
+	(void)box;
+	if (!B.dragging)
+		return 0;
+	B.dragging = 0;
+	if (k < 0 || k >= B.nv)
+		return 1;
+	_swix(Wimp_GetPointerInfo, _IN(1), ptr);
+	if (ptr[3] != B.wimp)
+		return 1;                 /* let go outside the bookshelf */
+	to = drop_target(ptr[0], ptr[1], k);
+	if (to < 0 || to == B.topic)
+		return 1;                 /* on itself, or the same folder */
+	if (B.v[k].kind == V_BOOK) {
+		S.books[B.v[k].i].topic = to;
+		app_log("bookshelf: %s to folder %d", S.books[B.v[k].i].path, to);
+	} else {
+		int id = S.topics[B.v[k].i].id;
+		if (shelf_move_topic(&S, id, to)) {
+			tbx_report("A folder can't go inside itself.");
+			return 1;
+		}
+		app_log("bookshelf: folder %d into %d", id, to);
+	}
+	B.sel = -1;
+	save_shelf();
+	resort();
+	redraw_all();
+	return 1;
+}
+
+/* ---- The folder name box ---------------------------------------------------- */
+
+enum { N_LABEL = 0, N_NAME = 1, N_CANCEL = 2, N_OK = 3 };
+
+typedef struct {
+	int flags, type;
+	int x0, y0, x1, y1;
+	ComponentId id;
+	const char *help;
+	int max_help;
+} nb_hdr;
+typedef struct { nb_hdr h; const char *label; } nb_label;
+typedef struct {
+	nb_hdr h;
+	char *text;
+	int max_text;
+	const char *allowable;
+	int max_allowable;
+	ComponentId before, after;
+} nb_writable;
+typedef struct {
+	nb_hdr h;
+	const char *text;
+	int max_text;
+	const char *click_show;
+	int event;
+} nb_button;
+
+static void nb_head(nb_hdr *h, int type, int size, int id, int x0, int y0, int x1, int y1,
+		const char *help)
+{
+	h->flags = 0;
+	h->type = (size << 16) | type;
+	h->x0 = x0; h->y0 = y0; h->x1 = x1; h->y1 = y1;
+	h->id = id;
+	h->help = help;
+	h->max_help = help ? (int)strlen(help) + 1 : 0;
+}
+
+#define NB_W 600
+#define NB_H 184
+
+static ObjectId create_name_box(void)
+{
+	static struct { nb_label label; nb_writable name; nb_button cancel, ok; } g;
+	static tbx_window t;
+	static char title[32] = "New folder", name_buf[64], ok_text[16] = "Create";
+	ObjectId id = 0;
+	_kernel_oserror *e;
+	memset(&g, 0, sizeof g);
+	nb_head(&g.label.h, 320, sizeof g.label, N_LABEL, 16, -84, 112, -36, NULL);
+	g.label.h.flags = 1;              /* no box */
+	g.label.label = "Name";
+	nb_head(&g.name.h, 512, sizeof g.name, N_NAME, 112, -88, NB_W - 16, -32,
+		"Type the folder's name.|MPress Return when it's done.");
+	g.name.text = name_buf;
+	g.name.max_text = sizeof name_buf;
+	g.name.allowable = "~\t";        /* anything but a tab */
+	g.name.max_allowable = 4;
+	g.name.before = -1;
+	g.name.after = -1;
+	/* Cancel then the default button, at the right (Style Guide). */
+	nb_head(&g.cancel.h, 128, sizeof g.cancel, N_CANCEL, NB_W - 352 + 8, -168 + 8, NB_W - 192 - 8, -100 - 8,
+		"Click to close this box.");
+	g.cancel.h.flags = 2;             /* Cancel: Escape */
+	g.cancel.text = "Cancel";
+	g.cancel.max_text = 7;
+	g.cancel.event = EV_SH_NAME_CANCEL;
+	nb_head(&g.ok.h, 128, sizeof g.ok, N_OK, NB_W - 176, -168, NB_W - 16, -100,
+		"Click (or press Return) to use this name.");
+	g.ok.h.flags = 1;                 /* default: Return */
+	g.ok.text = ok_text;
+	g.ok.max_text = sizeof ok_text;
+	g.ok.event = EV_SH_NAME_OK;
+
+	memset(&t, 0, sizeof t);
+	t.flags = (1 << 1) | (1 << 2);
+	t.help_message = "Use this box to name a folder on the bookshelf.";
+	t.max_help = (int)strlen(t.help_message) + 1;
+	t.num_gadgets = 4;
+	t.gadgets = &g;
+	t.default_focus = N_NAME;
+	t.show_event = -1;
+	t.hide_event = -1;
+	t.window.vis_x1 = NB_W;
+	t.window.vis_y1 = NB_H;
+	t.window.behind = -1;
+	t.window.window_flags = 0x80000002u | (1u << 4) | (1u << 26);
+	t.window.title_fore = 7;
+	t.window.title_back = 2;
+	t.window.work_fore = 7;
+	t.window.work_back = 1;
+	t.window.scroll_outer = 3;
+	t.window.scroll_inner = 1;
+	t.window.title_focus = 12;
+	t.window.work_y0 = -NB_H;
+	t.window.work_x1 = NB_W;
+	t.window.title_flags = 0x00000119;
+	t.window.sprite_area = (void *)1;
+	t.window.title_text = title;
+	t.window.title_validation = "";
+	t.window.title_buflen = sizeof title;
+	e = tbx_create(Class_Window, 102, 0, &t, sizeof t, &id);
+	if (e) {
+		tbx_report_error(e);
+		return 0;
+	}
+	return id;
+}
+
+/* Asks for a name: for a new folder (id 0) in the one shown, or to rename id. */
+static void ask_name(int id)
+{
+	int st[9], pos[2], i = shelf_topic_index(&S, id);
+	char *name = NULL;
+	if (!B.name_box && !(B.name_box = create_name_box()))
+		return;
+	B.naming = i >= 0 ? id : 0;
+	if (B.naming)
+		name = app_desktop_text(S.topics[i].name);
+	tbx_method(B.name_box, 11 /* Window_SetTitle */, B.naming ? (int)"Rename folder" : (int)"New folder", 0, 0);
+	tbx_method(B.name_box, 512 /* WritableField_SetValue */, N_NAME, (int)(name ? name : ""), 0);
+	tbx_method(B.name_box, 128 /* ActionButton_SetText */, N_OK, B.naming ? (int)"Rename" : (int)"Create", 0);
+	free(name);
+	st[0] = B.wimp;
+	_swix(Wimp_GetWindowState, _IN(1), st);
+	pos[0] = st[1] + 64;
+	pos[1] = st[4] - 64;
+	tbx_show(B.name_box, 1, 2, pos, 0, -1);
+}
+
+static void name_done(void)
+{
+	char text[64], *utf8;
+	text[0] = 0;
+	_swix(Toolbox_ObjectMiscOp, _INR(0, 5), 0, B.name_box, 513, N_NAME, text, (int)sizeof text);
+	text[sizeof text - 1] = 0;
+	if (!text[0])
+		return;                   /* no name: leave the box open */
+	utf8 = app_utf8_text(text);
+	if (B.naming) {
+		shelf_rename_topic(&S, B.naming, utf8 ? utf8 : text);
+	} else {
+		int id = shelf_add_topic(&S, utf8 ? utf8 : text, B.topic);
+		app_log("bookshelf: new folder %d in %d", id, B.topic);
+	}
+	free(utf8);
+	tbx_hide(B.name_box);
+	B.sel = -1;                       /* indexes moved: the folders were sorted */
+	save_shelf();
+	resort();
+	redraw_all();
+}
+
+static void delete_topic(int id)
+{
+	if (!id)
+		return;
+	app_log("bookshelf: delete folder %d", id);
+	shelf_remove_topic(&S, id);
+	B.sel = -1;
+	save_shelf();
+	resort();
+	redraw_all();
 }
 
 void bookshelf_click(int *b)
@@ -857,17 +1340,19 @@ void bookshelf_click(int *b)
 		}
 		return;
 	}
-	/* Keys (Delete, Return) to the shelf. */
+	/* Keys (Delete, Return, Backspace) to the shelf. */
 	_swix(Wimp_SetCaretPosition, _INR(0, 5), B.wimp, -1, 0, 0, 1 << 25, -1);
-	if (b[2] == 2) {                 /* Menu: on a book, that book */
-		int i = book_at(b[0], b[1]);
+	if (b[2] == 2) {                 /* Menu: on an item, that item */
+		int i = item_at(b[0], b[1]);
 		if (i >= 0)
-			select_book(i);
+			select_item(i);
 		show_menu(b[0], b[1]);
 	} else if (b[2] == 0x400 || b[2] == 0x100) {
-		select_book(book_at(b[0], b[1]));
+		select_item(item_at(b[0], b[1]));
+	} else if (b[2] == 0x40) {       /* Select drag: move a book or folder */
+		start_drag(item_at(b[0], b[1]));
 	} else if (b[2] == 4) {          /* double-click: open */
-		open_book(book_at(b[0], b[1]));
+		open_item(item_at(b[0], b[1]));
 	}
 }
 
@@ -876,8 +1361,14 @@ int bookshelf_key(int *b)
 	if (b[0] != B.wimp)
 		return 0;
 	switch (b[6]) {
-	case 13: open_book(B.sel); return 1;
-	case 0x7f: remove_book(B.sel); return 1;
+	case 13: open_item(B.sel); return 1;
+	case 0x7f:
+		if (sel_book() >= 0)
+			remove_book(sel_book());
+		else if (sel_topic())
+			delete_topic(sel_topic());
+		return 1;
+	case 8: go_up(); return 1;        /* Backspace: out of the folder */
 	}
 	return 0;
 }
@@ -892,12 +1383,16 @@ static void refresh(void)
 void bookshelf_event(int code)
 {
 	switch (code) {
-	case EV_SH_OPEN: open_book(B.sel); break;
-	case EV_SH_REMOVE: remove_book(B.sel); break;
+	case EV_SH_OPEN: open_item(B.sel); break;
+	case EV_SH_REMOVE: remove_book(sel_book()); break;
+	case EV_SH_NEWTOPIC: ask_name(0); break;
+	case EV_SH_RENAME: ask_name(sel_topic()); break;
+	case EV_SH_DELTOPIC: delete_topic(sel_topic()); break;
+	case EV_SH_NAME_OK: name_done(); break;
 	case EV_SH_FILER:
-		if (B.sel >= 0) {
+		if (sel_book() >= 0) {
 			char cmd[300];
-			const char *p = S.books[B.sel].path, *dot = strrchr(p, '.');
+			const char *p = S.books[sel_book()].path, *dot = strrchr(p, '.');
 			if (dot) {
 				snprintf(cmd, sizeof cmd, "Filer_OpenDir %.*s", (int)(dot - p), p);
 				_swix(OS_CLI, _IN(0), cmd);
@@ -942,7 +1437,10 @@ int bookshelf_data_load(int *b)
 	} else {
 		const char *dot = strrchr(path, '.');
 		if (shelf_is_document(dot ? dot + 1 : path, type, app.epub_type) || type == 0xadf) {
-			if (add_book(path)) {
+			/* Onto a folder (or Back): into it; elsewhere, the folder shown.
+			 * The Bookshelf window only: b[7], b[8] are the drop point. */
+			int to = b[5] == B.wimp ? drop_target(b[7], b[8], -1) : B.topic;
+			if (add_book_to(path, to < 0 ? B.topic : to)) {
 				save_shelf();
 				resort();
 			}
@@ -988,7 +1486,7 @@ void bookshelf_note(const char *path, int page, int pages, const char *title, co
 	if (S.sort == SHELF_SORT_RECENT)
 		resort();
 	else
-		redraw_cell(i);
+		redraw_cell(view_of_book(i));
 }
 
 /* ---- Start and end -------------------------------------------------------- */
@@ -1000,8 +1498,10 @@ void bookshelf_init(void)
 	B.cols = 4;
 	shelf_load(&S, "Choices:Folio.Shelf");
 	shelf_sort(&S, S.sort);
+	view_build();
 	create_objects();
-	app_log("bookshelf: %d books, %d watched folders", S.n, S.nfolders);
+	set_title();
+	app_log("bookshelf: %d books, %d folders on it, %d watched folders", S.n, S.ntopics, S.nfolders);
 	if (S.nfolders)
 		scan_start(NULL);     /* new documents in the watched folders */
 }

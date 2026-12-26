@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * Copyright (C) 2026 Andrew Youll */
-/* The Bookshelf's data: the books on it and the folders it watches, kept in
- * a small text file (<Choices$Write>.Folio.Shelf). No RISC OS calls here, so
- * it's tested on Linux (tests/shelf_test.c). */
+/* The Bookshelf's data: the books on it, the shelf's own folders (topics)
+ * they're arranged in, and the directories it watches, kept in a small text
+ * file (<Choices$Write>.Folio.Shelf). No RISC OS calls here, so it's tested
+ * on Linux (tests/shelf_test.c).
+ *
+ * A topic is one of the shelf's folders: a name, an id, and the id of the
+ * folder it's in (0 = the top of the shelf). It has nothing to do with the
+ * directories the files are in. */
 #ifndef SHELFDATA_H
 #define SHELFDATA_H
 
@@ -14,6 +19,7 @@ typedef struct {
 	char author[96];
 	long added, read;         /* seconds since 1970; read 0 = never opened */
 	int page, pages;          /* where the reader got to (pages 0 = unknown) */
+	int topic;                /* the folder it's in (0 = the top) */
 	/* Not saved. */
 	int missing;
 	int cover;                /* front end's cover state */
@@ -21,11 +27,19 @@ typedef struct {
 } shelf_book;
 
 typedef struct {
+	int id, parent;           /* parent 0 = the top of the shelf */
+	char name[64];            /* UTF-8 */
+} shelf_topic;
+
+typedef struct {
 	shelf_book *books;
 	int n, cap;
 	char (*folders)[256];
 	int nfolders, folder_cap;
 	int sort;                 /* SHELF_SORT_* */
+	shelf_topic *topics;      /* sorted by name (shelf_sort) */
+	int ntopics, topic_cap;
+	int next_topic;           /* the next id to give */
 } shelf;
 
 enum { SHELF_SORT_RECENT, SHELF_SORT_TITLE, SHELF_SORT_AUTHOR };
@@ -48,6 +62,23 @@ int shelf_add_folder(shelf *s, const char *path);
 void shelf_remove_folder(shelf *s, int i);
 /* Is path inside a watched folder (or the folder itself)? */
 int shelf_in_folder(const char *path, const char *folder);
+
+/* Folders on the shelf. Ids are kept; indexes change with sorting. */
+int shelf_topic_index(const shelf *s, int id);       /* -1 if there's none */
+/* A new folder in parent; its id, or -1 (out of memory, or no such parent). */
+int shelf_add_topic(shelf *s, const char *name, int parent);
+void shelf_rename_topic(shelf *s, int id, const char *name);
+/* Takes the folder away: what was in it goes to the folder it was in. */
+void shelf_remove_topic(shelf *s, int id);
+/* Is id the folder ancestor, or inside it (at any depth)? */
+int shelf_topic_within(const shelf *s, int id, int ancestor);
+/* Moves folder id into new_parent: -1 (and nothing moves) if that's the
+ * folder itself or one inside it. */
+int shelf_move_topic(shelf *s, int id, int new_parent);
+/* Books in the folder, counting the folders inside it. */
+int shelf_topic_books(const shelf *s, int id);
+/* "Parent > Child" for a window title, cut to fit size. */
+void shelf_topic_path(const shelf *s, int id, char *out, size_t size);
 
 /* Does a file of this name and RISC OS filetype look like something Folio
  * reads? (PDF &ADF, the EPUB type if known (-1 if not), or a /pdf, /epub,

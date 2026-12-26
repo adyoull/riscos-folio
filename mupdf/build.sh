@@ -9,7 +9,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/src
-TAG=1.28.5
+TAG=1.28.7
 WHAT=${1:-all}
 RISCOS_TOOLCHAIN=${RISCOS_TOOLCHAIN:-${RCD_DIR:-/opt/riscos-crossdev}/toolchain/env}
 export PATH=$RISCOS_TOOLCHAIN/bin:$PATH
@@ -73,7 +73,7 @@ if [ "$WHAT" = riscpc ]; then
 		USE_SYSTEM_HARFBUZZ=yes SYS_HARFBUZZ_LIBS= \
 		SYS_HARFBUZZ_CFLAGS="-I$HB/src -include $SRC/thirdparty/harfbuzz/src/hb-rename.h" \
 		CC=${P}gcc CXX=${P}g++ AR=${P}ar LD=${P}ld RANLIB=${P}ranlib \
-		XCFLAGS="$RPC_FLAGS -std=gnu99 -D_FILE_OFFSET_BITS=64 -DCMS_DONT_USE_FAST_FLOOR" LDFLAGS="-static" libs
+		XCFLAGS="$RPC_FLAGS -std=gnu99 -D_FILE_OFFSET_BITS=64 -DCMS_DONT_USE_FAST_FLOOR -DFZ_NO_GETENTROPY" LDFLAGS="-static" libs
 	cp "$OUT/hb19/libfzhb.a" "$OUT/libfzhb.a"
 fi
 if [ "$WHAT" = all ] || [ "$WHAT" = linuxarm ]; then

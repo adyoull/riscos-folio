@@ -1,6 +1,6 @@
 | !Run for Folio, a reader for PDF and ebook files.
-| Built with riscos-crossdev 1.18 (GCC 10.2, UnixLib 5.0.3.16), statically
-| linked with MuPDF 1.28.5, and converted to an Absolute file.
+| Built with riscos-crossdev 1.20 (GCC 10.2) and UnixLib 5.0.3.19, statically
+| linked with MuPDF 1.28.7, and converted to an Absolute file.
 Set Folio$Dir <Obey$Dir>
 IconSprites <Folio$Dir>.!Sprites
 

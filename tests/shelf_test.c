@@ -95,6 +95,79 @@ int main(void)
 	shelf_free(&s);
 	shelf_free(&t);
 
+	/* Folders on the shelf (topics). */
+	shelf_init(&s);
+	shelf_add(&s, "ADFS::HD4.$.A", "Alpha", 1);
+	shelf_add(&s, "ADFS::HD4.$.B", "Beta", 2);
+	shelf_add(&s, "ADFS::HD4.$.C", "Gamma", 3);
+	{
+		int hist = shelf_add_topic(&s, "History", 0);
+		int war = shelf_add_topic(&s, "Wars\tand peace", hist);
+		int art = shelf_add_topic(&s, "Art", 0);
+		char path[64];
+		CHECK(hist == 1 && war == 2 && art == 3 && s.ntopics == 3, "add topics %d %d %d", hist, war, art);
+		CHECK(shelf_add_topic(&s, "Nowhere", 99) == -1, "topic in a folder that isn't there");
+		CHECK(!strcmp(s.topics[0].name, "Art") && !strcmp(s.topics[1].name, "History"), "topics sorted by name");
+		CHECK(!strcmp(s.topics[shelf_topic_index(&s, war)].name, "Wars and peace"), "tab in a topic name");
+		s.books[shelf_find(&s, "ADFS::HD4.$.A")].topic = war;
+		s.books[shelf_find(&s, "ADFS::HD4.$.B")].topic = hist;
+		CHECK(shelf_topic_books(&s, hist) == 2 && shelf_topic_books(&s, war) == 1 &&
+			shelf_topic_books(&s, art) == 0, "books in folders");
+		CHECK(shelf_topic_within(&s, war, hist) && !shelf_topic_within(&s, hist, war) &&
+			shelf_topic_within(&s, war, 0) && shelf_topic_within(&s, war, war), "within");
+		shelf_topic_path(&s, war, path, sizeof path);
+		CHECK(!strcmp(path, "History > Wars and peace"), "path '%s'", path);
+		CHECK(shelf_move_topic(&s, hist, war) == -1 && s.topics[shelf_topic_index(&s, hist)].parent == 0,
+			"a folder can't go inside its own folder");
+		CHECK(shelf_move_topic(&s, hist, hist) == -1, "nor inside itself");
+		CHECK(shelf_move_topic(&s, art, hist) == 0 && s.topics[shelf_topic_index(&s, art)].parent == hist,
+			"move a folder");
+		shelf_rename_topic(&s, art, "Paintings");
+		CHECK(!strcmp(s.topics[shelf_topic_index(&s, art)].name, "Paintings"), "rename");
+		shelf_rename_topic(&s, art, "");
+		CHECK(!strcmp(s.topics[shelf_topic_index(&s, art)].name, "Paintings"), "empty name ignored");
+
+		/* Round trip, then a damaged file. */
+		CHECK(shelf_save(&s, "tests/out/shelf2") == 0, "save with folders");
+		shelf_init(&t);
+		CHECK(shelf_load(&t, "tests/out/shelf2") == 0 && t.ntopics == 3 && t.n == 3, "load with folders");
+		CHECK(t.books[shelf_find(&t, "ADFS::HD4.$.A")].topic == war &&
+			t.books[shelf_find(&t, "ADFS::HD4.$.C")].topic == 0, "places kept");
+		CHECK(t.topics[shelf_topic_index(&t, art)].parent == hist, "parents kept");
+		CHECK(shelf_add_topic(&t, "New", 0) == 4, "ids carry on after loading");
+		shelf_free(&t);
+
+		/* Removing a folder: what was in it goes up a level. */
+		shelf_remove_topic(&s, hist);
+		CHECK(s.ntopics == 2 && shelf_topic_index(&s, hist) == -1, "remove topic");
+		CHECK(s.books[shelf_find(&s, "ADFS::HD4.$.B")].topic == 0 &&
+			s.topics[shelf_topic_index(&s, war)].parent == 0 &&
+			s.topics[shelf_topic_index(&s, art)].parent == 0, "contents moved up");
+		CHECK(s.books[shelf_find(&s, "ADFS::HD4.$.A")].topic == war, "deeper books stay");
+	}
+	shelf_free(&s);
+	{
+		FILE *f = fopen("tests/out/shelf3", "w");
+		fputs("folio-shelf 1\nsort\t0\n"
+			"book\tX.One\tOne\t\t1\t0\t0\t0\nbook\tX.Two\tTwo\t\t2\t0\t0\t0\n"
+			"topic\t5\t6\tLoop A\ntopic\t6\t5\tLoop B\ntopic\t7\t9\tOrphan\n"
+			"place\tX.One\t5\nplace\tX.Two\t42\nplace\tX.Gone\t5\n", f);
+		fclose(f);
+		shelf_init(&t);
+		CHECK(shelf_load(&t, "tests/out/shelf3") == 0 && t.n == 2 && t.ntopics == 3, "damaged file loads");
+		CHECK(t.topics[shelf_topic_index(&t, 7)].parent == 0, "orphan folder to the top");
+		CHECK(t.topics[shelf_topic_index(&t, 5)].parent == 0 || t.topics[shelf_topic_index(&t, 6)].parent == 0,
+			"a loop is broken");
+		CHECK(shelf_topic_within(&t, 5, 0) && shelf_topic_within(&t, 6, 0), "both reach the top");
+		CHECK(t.books[shelf_find(&t, "X.One")].topic == 5 && t.books[shelf_find(&t, "X.Two")].topic == 0,
+			"a book in a folder that isn't there goes to the top");
+		shelf_free(&t);
+	}
+	/* An older Folio's file (no folders) still loads, everything at the top. */
+	shelf_init(&t);
+	CHECK(shelf_load(&t, "tests/out/shelf") == 0 && t.ntopics == 0 && t.books[0].topic == 0, "old file");
+	shelf_free(&t);
+
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

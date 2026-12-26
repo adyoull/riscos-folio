@@ -33,6 +33,10 @@ export PATH := $(RISCOS_TOOLCHAIN)/bin:$(PATH)
 # Python for the sprite tools: build/pydeps (make ci's Pillow) first.
 PY_PILLOW := PYTHONPATH=$(CURDIR)/build/pydeps python3
 MUPDF ?= $(CURDIR)/mupdf/src
+# UnixLib's pthread callback block, as crossdev's check-unixlib.sh checks it:
+# 800 bytes from UnixLib 5.0.3.19 (linked in place of crossdev 1.20's
+# 5.0.3.18, which has 640). Set TICKER_BLOCK=640 for 1.20's own library.
+TICKER_BLOCK ?= 800
 MU_RO := $(MUPDF)/build/ro-release-tesseract-tofu_cjk
 MU_AL := $(MUPDF)/build/armlinux-release-tesseract-tofu_cjk
 # MuPDF with Tesseract (OCR) is part C++.
@@ -57,7 +61,7 @@ WIMP_SRC := wimp/main.c wimp/docwin.c wimp/tbx.c wimp/worker.c wimp/clip.c wimp/
 	wimp/readtext.c wimp/speaker.c wimp/speech.c wimp/print.c wimp/printlay.c wimp/export.c wimp/ocrui.c wimp/gotopage.c wimp/docinfo.c wimp/choices.c wimp/ask.c wimp/formui.c wimp/fontsetup.c wimp/pagesave.c wimp/combine.c wimp/scanui.c wimp/pageorg.c wimp/annotlist.c wimp/measure.c wimp/signui.c wimp/xfaui.c wimp/drawui.c wimp/mysig.c wimp/overlay.c
 WIMP_HDR := wimp/app.h wimp/tbx.h wimp/worker.h wimp/shelfdata.h wimp/readtext.h wimp/speaker.h \
 	core/folio.h core/dict.h
-VERSION ?= 0.0.1-test82
+VERSION ?= 0.0.1-test83
 # The plugins and the font pack have versions of their own, raised only
 # when what's in them changes (not with each Folio build).
 SPEECH_VERSION ?= 1.0
@@ -202,7 +206,7 @@ riscpc-app: build/rpc/folio.elf
 
 # !Folio in build/app, and a zip with RISC OS filetypes.
 app: build/ro/folio.elf
-	RISCOS_TOOLCHAIN=$(RISCOS_TOOLCHAIN) $(RCD_DIR)/checks/check-all.sh build/ro/folio.elf
+	TICKER_BLOCK=$(TICKER_BLOCK) RISCOS_TOOLCHAIN=$(RISCOS_TOOLCHAIN) $(RCD_DIR)/checks/check-all.sh build/ro/folio.elf
 	rm -rf build/app && mkdir -p build/app
 	cp -r app/!Folio build/app/
 	$(RISCOS_TOOLCHAIN)/bin/arm-riscos-gnueabihf-strip -o build/ro/folio.stripped build/ro/folio.elf
@@ -384,7 +388,7 @@ test: build/al/core_test build/al/worker_test build/al/dict_test build/al/find_t
 	PATH=$(RISCOS_TOOLCHAIN)/bin:$$PATH tests/escl-test.sh $(RCD_DIR)/qemu/aligntrap.sh build/al/escl_test
 
 check: build/ro/core_test.elf
-	RISCOS_TOOLCHAIN=$(RISCOS_TOOLCHAIN) $(RCD_DIR)/checks/check-all.sh build/ro/core_test.elf
+	TICKER_BLOCK=$(TICKER_BLOCK) RISCOS_TOOLCHAIN=$(RISCOS_TOOLCHAIN) $(RCD_DIR)/checks/check-all.sh build/ro/core_test.elf
 
 # Everything from a clean checkout (GitHub, in the riscos-crossdev image).
 # The sprite tools need Pillow: if python3 hasn't got it, Pillow 12.3.0 is

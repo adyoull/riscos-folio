@@ -5,7 +5,7 @@ It's built on [MuPDF](https://mupdf.com) with a native front end that follows
 the RISC OS Style Guide, and takes its ideas for markup and reading from
 Flexcil. "Folio" is a working name.
 
-Status: **test builds** (0.0.1-test82). It's used day to day on a Raspberry Pi
+Status: **test builds** (0.0.1-test83). It's used day to day on a Raspberry Pi
 running RISC OS 5, but expect rough edges. The design is in
 [`docs/DESIGN.md`](docs/DESIGN.md).
 
@@ -125,6 +125,8 @@ running RISC OS 5, but expect rough edges. The design is in
 - **Bookshelf:** Select on the icon bar icon. Covers, progress, sorting by
   recent, title or author; drag books to it, or drag directories to have
   Folio watch them for new documents when it starts and on Refresh.
+  Folders on the shelf (folders inside folders too) arrange books by
+  topic: drag books onto a folder to put them in it.
 
 Not yet: annotations in ebooks, bookmarks, exporting pages as SVG, text,
 HTML or PDF.
@@ -149,16 +151,17 @@ Unzip `Folio-<version>.zip` (with filetypes) and double-click `!Folio`.
 ## Building
 
 Folio is cross-built on Linux (x86-64) with the
-[riscos-crossdev](https://github.com/adyoull/riscos-crossdev) 1.18 toolchain (GCC 10.2,
-[riscos-unixlib](https://github.com/adyoull/riscos-unixlib) 5.0.3.16, ELF to AIF). The tests run on ARM Linux under
+[riscos-crossdev](https://github.com/adyoull/riscos-crossdev) 1.20 toolchain (GCC 10.2,
+ELF to AIF), with [riscos-unixlib](https://github.com/adyoull/riscos-unixlib) 5.0.3.19's
+`libunixlib.a` from its release in place of the toolchain's 5.0.3.18. The tests run on ARM Linux under
 `qemu-arm-aligntrap`, which applies RISC OS's alignment rules.
 
 The simplest way is riscos-crossdev's container image, which has the
 toolchain and everything else:
 
-    docker run --rm -v "$PWD":/src ghcr.io/adyoull/riscos-crossdev:1.18 make ci
+    docker run --rm -v "$PWD":/src ghcr.io/adyoull/riscos-crossdev:1.20 make ci
 
-`make ci` does all of it from a clean checkout: MuPDF 1.28.5 (patched),
+`make ci` does all of it from a clean checkout: MuPDF 1.28.7 (patched),
 expat and fontconfig, the [riscos-pvoice](https://github.com/adyoull/riscos-pvoice)
 devkit of the release `.riscos-deps` names, and Tesseract's English data,
 each fetched at a fixed version and checked by sha256; then the builds,
@@ -177,7 +180,7 @@ Without the image you need a riscos-crossdev checkout and its toolchain,
     RISCOS_TOOLCHAIN = /path/to/riscos-crossdev/toolchain/env
     # PVOICE_DIR = /path/to/riscos-pvoice   # a built checkout, instead of the release
 
-    mupdf/build.sh         # fetches MuPDF 1.28.5, applies mupdf/patches, builds for RISC OS and ARM Linux
+    mupdf/build.sh         # fetches MuPDF 1.28.7, applies mupdf/patches, builds for RISC OS and ARM Linux
     fontconfig/build.sh    # expat 2.2.9 and fontconfig 2.14.1 against MuPDF's FreeType
     tools/get-pvoice.sh    # the riscos-pvoice devkit, in deps/
     tools/get-tessdata.sh  # Tesseract's English data, in deps/tessdata

@@ -54,7 +54,7 @@ a { color:#1f5fa8; }
 <h1>Folio User Guide</h1>
 <p>Reading, marking up and making PDFs and ebooks on RISC OS</p>
 <p>Start here if you've only ever opened a PDF to read it. If you know PDFs inside out, the Technical Stuff boxes and Chapter 21 are for you.</p>
-<span class="badge">Folio 0.0.1-test82</span>
+<span class="badge">Folio 0.0.1-test83</span>
 </div>
 </header>
 <main>
@@ -257,6 +257,16 @@ a { color:#1f5fa8; }
 <li>Drag books to the bookshelf window.</li>
 <li>Or tick <b>On bookshelf</b> on a document's menu.</li>
 <li>Or drag a <b>directory</b> to the bookshelf: Folio watches it, and looks in it (and the directories inside it) for new documents each time it starts, and when you choose <b>Refresh</b> from the bookshelf's menu.</li>
+</ul>
+<h4>Folders: arranging books by topic</h4>
+<p>Folders keep the bookshelf tidy: one for walking guides, one for manuals, one for magazines, and so on. They're the bookshelf's own: the files themselves stay where they are.</p>
+<figure><img src="images/bookshelf-folders.png" alt="The bookshelf with two folders"><figcaption>Two folders, History and Walking, before the books.</figcaption></figure>
+<ul>
+<li>Choose <b>New folder...</b> from the bookshelf's menu, type a name and click <b>Create</b>. Folders come before the books, in order of name.</li>
+<li>Drag a book onto a folder to put it in. Drag a folder onto another folder to put one inside the other.</li>
+<li>Double-click a folder to go in: the window's title shows where you are. The first cell, <b>Back</b>, takes you out again (so does <kbd>Backspace</kbd>). Drag a book onto <b>Back</b> to move it up a level.</li>
+<li>Drag a file from the Filer onto a folder to add it there; dropped anywhere else, it goes into the folder you're looking at.</li>
+<li><b>Rename folder...</b> and <b>Delete folder</b> (or <kbd>Delete</kbd>) are on the menu when a folder is chosen. Deleting a folder moves what was in it up a level: no books are taken off the shelf.</li>
 </ul>
 <p><b>Watched folders...</b> on the bookshelf's menu lists the directories Folio watches; click <b>Stop watching</b> to drop one. <b>Sort by recent</b>, <b>Sort by title</b> and <b>Sort by author</b> put the books in order. <b>Show in Filer</b> opens the directory a book is in.</p>
 <div class="box rem"><b class="label">REMEMBER</b><b>Remove from bookshelf</b> (or <kbd>Delete</kbd>) only takes a book off the shelf. The file isn't touched. A book whose file can't be found any more is shown grey; <b>Remove missing books</b> takes them all off.</div>
@@ -607,7 +617,8 @@ Filer_Run SDFS::Disc.$.Docs.Manual/pdf</pre>
 <tr><td>Page, while drawing</td><td>Draw</td><td>Take the last stroke off</td></tr>
 <tr><td>Page, while measuring</td><td>Add a point</td><td>Take the last point off</td></tr>
 <tr><td>Window's close icon</td><td>Close</td><td>Close and open the document's directory</td></tr>
-<tr><td>Bookshelf cover</td><td>Double-click: open the book</td><td>&ndash;</td></tr>
+<tr><td>Bookshelf cover</td><td>Double-click: open the book. Drag: move it onto a folder</td><td>&ndash;</td></tr>
+<tr><td>Bookshelf folder</td><td>Double-click: go in. Drag: move it onto another folder</td><td>&ndash;</td></tr>
 </table>
 
 <h4>Menus</h4>

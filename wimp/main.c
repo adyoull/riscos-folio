@@ -499,6 +499,7 @@ static int toolbox_event(int *b)
 		break;
 	case EV_SH_OPEN: case EV_SH_REMOVE: case EV_SH_FILER: case EV_SH_RECENT: case EV_SH_TITLE:
 	case EV_SH_AUTHOR: case EV_SH_FOLDERS: case EV_SH_REFRESH: case EV_SH_MISSING:
+	case EV_SH_NEWTOPIC: case EV_SH_RENAME: case EV_SH_DELTOPIC: case EV_SH_NAME_OK: case EV_SH_NAME_CANCEL:
 		bookshelf_event(code);
 		break;
 	case EV_FIND_NEXT:
@@ -829,7 +830,7 @@ int main(int argc, char **argv)
 			break;
 		case Wimp_EUserDrag:
 			/* A selection drag's button was let go. */
-			if (!mysig_drag_done() && !thumbs_drag_done(block))
+			if (!mysig_drag_done() && !thumbs_drag_done(block) && !bookshelf_drag_done(block))
 				docwin_user_drag_done();
 			break;
 		case Wimp_EScrollRequest:

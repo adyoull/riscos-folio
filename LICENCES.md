@@ -6,7 +6,7 @@
 | **Our build scripts, Makefiles, tests, tools and docs**: `Makefile`, `mupdf/build.sh`, `fontconfig/build.sh`, `crypto/build.sh`, `tests/`, `tools/`, `docs/`, `README.md`, this file | **MIT** | `LICENSE-MIT` |
 | Our patches to MuPDF (`mupdf/patches/`) | AGPL-3.0-or-later, as MuPDF | `COPYING` |
 | The fontconfig patch (`fontconfig/patches/`, from the Warzone 2100 port) | MIT, as fontconfig | `LICENSE-MIT` |
-| MuPDF 1.28.5 (Artifex Software), fetched by `mupdf/build.sh` | AGPL-3.0-or-later | MuPDF's `COPYING` |
+| MuPDF 1.28.7 (Artifex Software), fetched by `mupdf/build.sh` | AGPL-3.0-or-later | MuPDF's `COPYING` |
 | MuPDF's bundled libraries (FreeType, HarfBuzz, zlib, libjpeg, OpenJPEG, jbig2dec, lcms2, gumbo, MuJS, brotli, extract) | Their own licences | in MuPDF's `thirdparty/` |
 | cJSON 1.7.18 (Dave Gamble and contributors), in `third/cjson/` | MIT | `third/cjson/LICENSE` |
 | riscos-pvoice (the Piper voice engine) and eSpeak NG, linked into the program for reading aloud | GPL-3.0-or-later (combined with the AGPL under its section 13) | riscos-pvoice's `COPYING`; `eSpeakLicence` in !Folio |

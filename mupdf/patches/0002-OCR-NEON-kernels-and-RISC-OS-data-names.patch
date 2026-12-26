@@ -1,8 +1,8 @@
-From 3beea3a18c1d40a895ad58ad2a480188bd0e256d Mon Sep 17 00:00:00 2001
+From 5bbb17190905c6699a28a0fedca468d796388719 Mon Sep 17 00:00:00 2001
 From: Andrew Youll <adyoull@users.noreply.github.com>
 Date: Tue, 13 Oct 2026 06:02:39 +0100
-Subject: [PATCH] OCR: NEON flags for Tesseract's NEON kernels; RISC OS data
- file names
+Subject: [PATCH 2/3] OCR: NEON flags for Tesseract's NEON kernels; RISC OS
+ data file names
 
 ---
  Makethird               |  4 ++++
@@ -25,7 +25,7 @@ index 21badef..1b983cf 100644
  	$(CXX_CMD) $(LIB_CFLAGS) $(TESSERACT_CFLAGS) $(TESSERACT_BUILD_CFLAGS)
  endif
 diff --git a/source/fitz/tessocr.cpp b/source/fitz/tessocr.cpp
-index b017421..9266f23 100644
+index a2adc7c..e059db8 100644
 --- a/source/fitz/tessocr.cpp
 +++ b/source/fitz/tessocr.cpp
 @@ -35,13 +35,46 @@ extern "C" {

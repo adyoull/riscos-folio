@@ -1,4 +1,4 @@
-Folio (test build 0.0.1-test82)
+Folio (test build 0.0.1-test83)
 ===============================
 
 A reader for PDF and ebook files (EPUB, FB2, MOBI, CBZ, XPS), built on
@@ -17,6 +17,15 @@ The bookshelf
   each time it starts and when you choose Refresh from the bookshelf's
   menu. Watched folders... on that menu lists them (click Stop watching to
   drop one).
+  Folders on the bookshelf arrange books by topic. Choose New folder...
+  from the bookshelf's menu and give it a name; folders come before the
+  books. Drag a book (or a folder) onto a folder to put it in. Double-
+  click a folder to go in; Back, its first cell (or Backspace), comes out
+  again, and a book dragged onto Back moves up a level. Files dragged from
+  the Filer onto a folder go into it; dropped elsewhere, into the folder
+  shown. Rename folder... and Delete folder are on the menu: deleting a
+  folder moves what was in it up a level, so no books are removed.
+  These folders are only on the bookshelf: the files stay where they are.
   Remove from bookshelf (or Delete) only takes a book off the shelf; the
   file isn't touched. Books whose files can't be found are shown grey;
   Remove missing books takes them all off. Sort by recent, title or

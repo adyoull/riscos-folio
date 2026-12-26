@@ -9,7 +9,7 @@
 #include <stdio.h>
 
 #define FOLIO_VERSION_NUM "0.0.1"
-#define FOLIO_VERSION FOLIO_VERSION_NUM "-test82 (22-Dec-2026)"
+#define FOLIO_VERSION FOLIO_VERSION_NUM "-test83 (26-Dec-2026)"
 
 /* Client Toolbox event codes (0x1-0xffff are the client's). */
 enum {
@@ -32,7 +32,8 @@ enum {
 	EV_FIND_NEXT = 0x210, EV_FIND_PREV, EV_FIND_CANCEL,
 	EV_NOTE_OK = 0x220, EV_NOTE_DELETE, EV_NOTE_CANCEL,
 	EV_SH_OPEN = 0x230, EV_SH_REMOVE, EV_SH_FILER, EV_SH_RECENT, EV_SH_TITLE, EV_SH_AUTHOR,
-	EV_SH_FOLDERS, EV_SH_REFRESH, EV_SH_MISSING,
+	EV_SH_FOLDERS, EV_SH_REFRESH, EV_SH_MISSING, EV_SH_NEWTOPIC, EV_SH_RENAME, EV_SH_DELTOPIC,
+	EV_SH_NAME_OK, EV_SH_NAME_CANCEL,
 	EV_PWOPEN_OK = 0x240, EV_PWOPEN_CANCEL, EV_PWSET, EV_PWREMOVE, EV_PWCANCEL,
 	EV_RESTRICT_OK, EV_RESTRICT_CANCEL,
 	EV_SPEED_SLOW = 0x250, EV_SPEED_NORMAL, EV_SPEED_FAST, EV_SPEED_SHOWN,
@@ -435,6 +436,7 @@ void bookshelf_open_request(int *block);
 void bookshelf_close(int wimp_handle);
 void bookshelf_event(int code);
 int bookshelf_data_load(int *block);      /* 1 if it was for the bookshelf */
+int bookshelf_drag_done(const int *box);  /* 1 if it was the bookshelf's drag */
 int bookshelf_background(void);
 int bookshelf_owns_job(const render_job *r);
 void bookshelf_take(render_job *r);
